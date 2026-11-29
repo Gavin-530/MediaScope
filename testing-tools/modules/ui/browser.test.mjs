@@ -938,13 +938,29 @@ scenario('[repeat-analysis] default analysis exposes one evidence panel and omit
 });
 scenario('[repeat-analysis] one native 16-bit code difference is nonzero and legacy imports retain fingerprint wording',async({page,app,dir})=>{
   const a=Buffer.alloc(35*33*2),b=Buffer.from(a);b.writeUInt16LE(1,b.length-2);
-  const c=Buffer.from(b),d=Buffer.from(b);c.writeUInt16LE(3,c.length-2);d.writeUInt16LE(6,d.length-2);
-  const raw=path.join(dir,'one-code.raw'),file=path.join(dir,'one-code.nut');await writeFile(raw,Buffer.concat([a,a,b,b,c,d]));
+  const c=Buffer.from(b);c.writeUInt16LE(3,c.length-2);
+  const raw=path.join(dir,'one-code.raw'),file=path.join(dir,'one-code.nut');await writeFile(raw,Buffer.concat([a,a,b,b,c,a]));
   await run(FF,['-v','error','-y','-f','rawvideo','-pixel_format','gray16le','-video_size','35x33','-framerate','1','-i',raw,'-c:v','rawvideo','-threads:v','1',file]);
   await preview(page,file);await page.locator('#frame-analysis').uncheck();await page.locator('#bitrate-enabled').uncheck();await page.locator('#complexity').uncheck();await page.locator('#repeat-enabled').check();
-  const {report}=await runTask(page,app,'#enqueue-analyze'),r=report.repeatAnalysis;
-  assert.equal(r.exact.duplicates,2);assert.deepEqual(r.differenceSummary.counts,{equal:2,'one-code':1,'two-codes':1,larger:1});
+  const exactToggle=page.locator('#exact-frame-rate-enabled'),approximateToggle=page.locator('#approximate-frame-rate-enabled');
   const host=page.locator('#repeat-result');
+  assert.equal(await exactToggle.isChecked(),true);
+  assert.equal(await approximateToggle.isChecked(),true);
+  assert.equal(await page.locator('#repeat-options').getByRole('checkbox').count(),3);
+  assert.equal(await page.locator('#repeat-options').getByRole('combobox').count(),0);
+  await approximateToggle.uncheck();
+  assert.equal(await exactToggle.isChecked(),true);
+  const {report:exactOnly}=await runTask(page,app,'#enqueue-analyze');
+  assert.equal(exactOnly.repeatAnalysis.effectiveFrameRate.fps,4/6);
+  assert.equal(Object.hasOwn(exactOnly.repeatAnalysis,'approximateEffectiveFrameRate'),false);
+
+  await approximateToggle.check();
+  await exactToggle.uncheck();
+  assert.equal(await approximateToggle.isChecked(),true);
+  const {report}=await runTask(page,app,'#enqueue-analyze'),r=report.repeatAnalysis;
+  assert.equal(r.approximateEffectiveFrameRate.fps,1/6);
+  assert.equal(Object.hasOwn(r,'effectiveFrameRate'),false);
+  assert.equal(r.exact.duplicates,2);assert.deepEqual(r.differenceSummary.counts,{equal:2,'one-code':1,'two-codes':1,larger:1});
   assert.equal(await host.locator('#repeat-evidence').evaluate(el=>el.open),false);
   assert.equal(await host.locator('#repeat-differences').isVisible(),false);
   assert.deepEqual(await host.locator('#repeat-differences dt').allTextContents(),['逐值相等','最大差 1 码值','最大差 2 码值','最大差超过 2 码值']);
@@ -959,7 +975,7 @@ scenario('[repeat-analysis] one native 16-bit code difference is nonzero and leg
   const row=await host.locator('[data-rows="frames"] tbody tr').nth(2).locator('td').allTextContents();
   assert.deepEqual(row.slice(5,9),['否','1','1','1']);
   const legacy=structuredClone(report);legacy.repeatAnalysis.configurationVersion=1;legacy.repeatAnalysis.algorithm='FFmpeg/rawvideo/framehash/SHA256';
-  for(const key of ['differenceConfiguration','differenceSummary','constant','sourceClassification','tools','effectiveFrameRate','nonAdjacentFingerprintRuns','duplicateFingerprintFrames'])delete legacy.repeatAnalysis[key];delete legacy.repeatAnalysis.source.contentSha256;
+  for(const key of ['differenceConfiguration','differenceSummary','constant','sourceClassification','tools','effectiveFrameRate','approximateEffectiveFrameRate','nonAdjacentFingerprintRuns','duplicateFingerprintFrames'])delete legacy.repeatAnalysis[key];delete legacy.repeatAnalysis.source.contentSha256;
   for(const f of legacy.repeatAnalysis.frames){delete f.equalPrevious;delete f.difference;}
   const saved=path.join(dir,'legacy.json');await saveImportFixture(saved,legacy);await importReport(page,saved);
   assert.match(await host.textContent(),/旧方法版本 1.*未进行逐值确认/);assert.doesNotMatch(await host.textContent(),/相邻帧最大样本差分布/);

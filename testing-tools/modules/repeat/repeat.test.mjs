@@ -8,7 +8,8 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {FF,FP,run,probe} from '../../helpers/subject.mjs';
 import {analyzeRepeats,repeatPreview,verifyRepeatPadding} from '../../helpers/subject.mjs';
-import {repeatFrameFormat,repeatExactSummary,repeatTimeline,measureEffectiveFrameRate,validateRepeatAnalysis} from '../../../public/repeat-model.js';
+import {repeatFrameFormat,repeatExactSummary,repeatTimeline,measureEffectiveFrameRate,measureApproximateEffectiveFrameRate,validateRepeatAnalysis} from '../../../public/repeat-model.js';
+import {NativeSampleComparison} from '../../../repeat-samples.mjs';
 import {oracleComponents,oracleDifference} from './tools/repeat-oracle.mjs';
 import {fixtures} from '../../helpers/fixtures.mjs';
 
@@ -134,6 +135,7 @@ test('[repeat-analysis] original PTS, offset and VFR holds agree with separate F
   const {file,stream,ctx}=await media(c,'vfr',['-vf',"setpts='(N+floor(N/3))/(24*TB)+3600/TB'"]);
   const official=JSON.parse(await run(FP,['-v','error','-select_streams','0','-show_frames','-show_entries','frame=pts,best_effort_timestamp,duration','-of','json',file],ctx));
   const r=await analyzeRepeats(file,stream,ctx);
+  assert.equal(Object.hasOwn(r,'approximateEffectiveFrameRate'),false);
   assert.deepEqual(r.frames.map(f=>f.pts),official.frames.map(f=>String(f.pts)));
   assert.ok(BigInt(r.frames[0].pts)>0n);assert.equal(r.timeline.intervals.length,2);assert.equal(r.timeline.grids[0].status,'incompatible');
   const intervalCounts=new Map();for(let i=1;i<official.frames.length;i++){const d=String(BigInt(official.frames[i].pts)-BigInt(official.frames[i-1].pts));intervalCounts.set(d,(intervalCounts.get(d)??0)+1);}
@@ -211,7 +213,8 @@ test('[repeat-analysis] full-clip SHA-256 duplicates and recurrences agree with 
     return first;
   });
   assert.deepEqual(firstMatches,[0,1,2,0,0,0]);
-  const stream=(await probe(file,ctx)).raw.streams[0],result=await analyzeRepeats(file,stream,ctx);
+  const stream=(await probe(file,ctx)).raw.streams[0];
+  const result=await analyzeRepeats(file,stream,ctx,{exactFrameRate:true,approximateFrameRate:true});
   assert.equal(result.status,'complete');
   assert.deepEqual(result.frames.map(frame=>frame.sha256),frames.map(digest));
   assert.deepEqual(result.frames.map(frame=>frame.equalPrevious),[null,false,false,false,true,true]);
@@ -219,9 +222,37 @@ test('[repeat-analysis] full-clip SHA-256 duplicates and recurrences agree with 
   assert.equal(result.exact.duplicates,2);
   assert.equal(result.nonAdjacentFingerprintRuns,1);
   assert.equal(result.effectiveFrameRate.fps,4/3);
+
+  // The FATE reference proves the exact holds. Independently apply the
+  // FFmpeg freezedetect threshold to the decoded adjacent 8-bit samples.
+  const adjacentMeanDifferences=frames.slice(1).map((frame,i)=>{
+    const previous=frames[i];
+    let sad=0;
+    for(let j=0;j<frame.length;j++)sad+=Math.abs(frame[j]-previous[j]);
+    return sad/frame.length/256;
+  });
+  const {effectiveFrameRate,approximateEffectiveFrameRate,...evidence}=result;
+  const duplicates=adjacentMeanDifferences.filter(difference=>difference<=0.001).length;
+  assert.equal(approximateEffectiveFrameRate.noise,0.001);
+  assert.equal(approximateEffectiveFrameRate.duplicateFrames,duplicates);
+  assert.equal(approximateEffectiveFrameRate.fps,(rows.length-duplicates)/(rows.length/2));
+  const allRatesOff=await analyzeRepeats(file,stream,ctx,{exactFrameRate:false,approximateFrameRate:false});
+  assert.deepEqual(allRatesOff,evidence);
+
+  // One changed sample per frame. Two pairwise SADs equal 0.001 * 125 * 256,
+  // but the first and third frames differ by 64. The clip spans only 300 ms.
+  const comparison=new NativeSampleComparison(repeatFrameFormat('gray',5,25));
+  const boundaryFrames=[0,32,64,97].map((sample,i)=>{
+    const bytes=Buffer.alloc(125);bytes[0]=sample;
+    return {...comparison.push(bytes),pts:['100','150','250','350'][i],duration:'50'};
+  });
+  const boundaryRate=measureApproximateEffectiveFrameRate(boundaryFrames,'1/1000',
+    repeatTimeline(boundaryFrames,'1/1000'),comparison.configuration);
+  assert.equal(boundaryRate.duplicateFrames,2);
+  assert.equal(boundaryRate.fps,20/3);
   await writeFile(path.join(dir,'non-adjacent-fingerprint.json'),JSON.stringify({
     outcome:'passed',upstreamCommit:'1041abdc962f4cc4f394aa8de9dc5236c0c3b9e7',upstreamCase:'fate-filter-tpad-add',
-    reference,actual,mediaReference,firstMatches,result,commands:ctx.commands,
+    reference,actual,mediaReference,firstMatches,result,adjacentMeanDifferences,boundaryRate,commands:ctx.commands,
   }));
 });
 

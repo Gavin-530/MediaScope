@@ -26,7 +26,7 @@ JSON 数据类型依据 [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259)，Bas
 
 按目标运行的 `analyze` 报告增加 `analysisTargets: {frames, bitrate, complexity}`，三项均为布尔值；选择重复帧时另加 `repeat: true`，未选时省略，全部目标至少一项为真。`frames` 或 `complexity` 开启时保存核验显示帧及汇总；`frames` 开启时保存编码结构。`frames` 或 `bitrate` 开启时保存轨道包统计及所选轨道引用；仅选 SI/TI 或重复帧时不保存这些包字段。关闭 `bitrate` 时各轨道 `bins` 为空且不保存 `bitrateCurve`；开启时遵循原窗口协议。未选项目不以空图或失败结果代替。无 `analysisTargets` 的旧报告继续要求原完整分析字段。
 
-计划按原样保存 `input`，排队前再由当前后端逐项验证。已实现重复帧计算的后端使用 `repeatAnalysis` 与 `freezeDetection` 开关，缺省均关闭，低变化检测必须同时选择重复帧。能保存计划不代表当前后端能够执行其中所有参数。
+计划按原样保存 `input`，排队前再由当前后端逐项验证。选择 `repeatAnalysis` 后，可用 `exactFrameRate` 和 `approximateFrameRate` 布尔值分别控制相邻精确与相邻近似有效帧率。新建界面任务默认选择这两项。旧计划省略这些选项时仍从原参数运行，`exactFrameRate` 缺省为真，`approximateFrameRate` 缺省为假。`freezeDetection` 单独控制持续静止候选。能保存计划不代表当前后端能够执行其中所有参数。
 
 `repeatAnalysis`方法2保存原生格式、文件元数据身份与完整内容SHA-256、工具身份、逐帧直接比较与整数差异、持续样本不变区间、来源分类未获资格状态，以及源帧/摘要输出各自时间、精确段、时间网格和可选低变化事件。逐帧摘要可以采用既有SHA-256表示或下述独立公共摘要配置。方法1继续按原SHA-256相同解释；未支持状态保存原因，未选择时无此字段。导入校验不能证明报告未经自洽改写，也不能离开原文件复算像素差异或摘要。
 
@@ -51,7 +51,9 @@ JSON 数据类型依据 [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259)，Bas
 
 导入按方法版本核对完整字段、整数边界及派生量；重新导出保留方法版本和原始测量。来源/工具摘要和内部一致性不能证明测量实现没有缺陷。已有实现缺陷影响的报告须在可靠实现中重新分析，不能通过修改JSON版本或补字段追认原结果。
 
-已完成的方法 2 报告可在 `repeatAnalysis.effectiveFrameRate` 中保存有效帧率。其 `method` 为 `adjacent-exact-presentation-span/v1`，`fps` 为分析时保存的有限正数，单位为帧/秒。不可计算时 `fps` 为 `null`，并保存一个 `reason`，取值为 `invalid-time-base`、`missing-pts`、`non-increasing-pts` 或 `invalid-last-duration`。对象缺失表示报告未保存此指标。导入校验该对象的方法、结构和值域，按原值展示及重新导出。计算仅在分析时执行，导入时仍按既有规则校验帧数、时间轴等原有证据。 [计算与取时规则](repeat-analysis.md#有效帧率)
+已完成的方法 2 报告可在 `repeatAnalysis.effectiveFrameRate` 中保存有效帧率。其 `method` 为 `adjacent-exact-presentation-span/v1`，`fps` 为分析时保存的有限正数，单位为帧/秒。不可计算时 `fps` 为 `null`，并保存一个 `reason`，取值为 `invalid-time-base`、`missing-pts`、`non-increasing-pts` 或 `invalid-last-duration`。对象缺失表示报告未保存此指标。导入校验该对象的方法、结构和值域，按原值展示及重新导出，并核对帧数、时间轴等原有证据。 [计算与取时规则](repeat-analysis.md#有效帧率)
+
+启用相邻近似判重的方法 2 报告另存 `repeatAnalysis.approximateEffectiveFrameRate`。其 `method` 为 `adjacent-mean-absolute-difference-presentation-span/v1`，`noise` 固定为 `0.001`，`duplicateFrames` 为归一化均差不超过阈值的相邻比较数，含逐值相等帧。`fps` 和不可计算时的 `reason` 沿用上述取时口径。导入核对保存值与逐帧 SAD、样本配置、显示帧数及原始时间证据一致，字段缺失的报告保留原样。 [相邻近似判重定义](repeat-analysis.md#相邻近似判重)
 
 方法2有两种互斥的摘要表示：既有`algorithm: "native-bytes-equal+FFmpeg/rawvideo/framehash/SHA256"`配合逐帧`sha256`，不补写公共摘要配置；通用表示使用`algorithm: "native-bytes-equal+frame-digest/v1"`、公共`fingerprint`配置及逐帧`digest`，不同时保存`sha256`。方法1只接受原SHA-256表示。两种方法2表示均以直接比较决定精确相等，不以摘要相同反推样本相等；相等帧必须有相同摘要，摘要相同的非相等帧仍按非相等记录。
 

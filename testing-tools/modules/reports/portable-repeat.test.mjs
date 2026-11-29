@@ -2,6 +2,8 @@ import {projectTest} from '../../helpers/case-test.mjs';
 const test=projectTest(import.meta.url);
 import assert from '../../helpers/assert.mjs';
 import {makePortable,parsePortable} from '../../../public/portable.js';
+import {measureApproximateEffectiveFrameRate} from '../../../public/repeat-model.js';
+import {approximateEffectiveFrameRateHTML} from '../../../public/repeat-view.js';
 import {repeatReportFixture} from '../repeat/tools/repeat-report-fixture.mjs';
 
 const save=(report,extra={})=>makePortable({results:[{entryId:'fixture',report}],applicationVersion:'protocol-test',...extra});
@@ -16,6 +18,7 @@ test('[portable-repeat] legacy 0.4 and draft 0.5 method-1/2 data retain their or
     assert.deepEqual(restored,report);assert.deepEqual(exported.requires,['repeat/'+version]);
     assert.equal(Object.hasOwn(report.repeatAnalysis,'fingerprint'),false);
     assert.equal(Object.hasOwn(restored.repeatAnalysis,'effectiveFrameRate'),false);
+    assert.equal(Object.hasOwn(restored.repeatAnalysis,'approximateEffectiveFrameRate'),false);
     assert.equal(Object.hasOwn(restored.repeatAnalysis,'nonAdjacentFingerprintRuns'),false);
     assert.equal(Object.hasOwn(restored.repeatAnalysis,'duplicateFingerprintFrames'),false);
     if(version===1&&formatVersion==='0.4'){
@@ -44,6 +47,36 @@ test('[portable-repeat] legacy 0.4 and draft 0.5 method-1/2 data retain their or
     legacy.repeatAnalysis.duplicateFingerprintFrames=0;
     assert.throws(()=>save(legacy),/全片同指纹重复帧数/);
   }
+
+  const measured=repeatReportFixture(),repeat=measured.repeatAnalysis;
+  const {frames,timeBase,timeline,differenceConfiguration}=repeat;
+  // With 125 samples, FFmpeg's 0.001 threshold is exactly SAD 32 (8-bit) or 128 (10-bit).
+  // These pairs differ in one sample by more than two codes, including at the boundary.
+  for(const [peak,limit] of [[255,32],[1023,128]]){
+    const boundaryFrames=frames.map((frame,i)=>{
+      if(i<2)return frame;
+      const sad=limit+i-3;
+      return {...frame,equalPrevious:false,difference:[[sad,1,sad,sad,125,0,0]]};
+    });
+    const result=measureApproximateEffectiveFrameRate(boundaryFrames,timeBase,timeline,{peak,components:[{samples:125}]});
+    assert.equal(result.duplicateFrames,3);
+    assert.equal(result.fps,0.4);
+  }
+
+  repeat.approximateEffectiveFrameRate=measureApproximateEffectiveFrameRate(frames,timeBase,timeline,differenceConfiguration);
+  assert.equal(repeat.approximateEffectiveFrameRate.fps,0.4);
+  const wire=save(measured),imported=read(wire).results[0].report;
+  assert.deepEqual(read(save(imported)).results[0].report,measured);
+  assert.match(approximateEffectiveFrameRateHTML(imported.repeatAnalysis.approximateEffectiveFrameRate),/title="静止检测均差阈值 0\.001".*<strong>0\.4 fps<\/strong><\/div>/);
+  for(const invalid of [{noise:'0.001'},{duplicateFrames:4},{fps:0.2},{method:'unknown'}]){
+    const broken=structuredClone(wire);
+    Object.assign(broken.results[0].report.repeatAnalysis.approximateEffectiveFrameRate,invalid);
+    assert.throws(()=>read(broken),/相邻近似判重有效帧率/);
+  }
+  const noLastDuration=[...frames.slice(0,-1),{...frames.at(-1),duration:null}];
+  const unavailable=measureApproximateEffectiveFrameRate(noLastDuration,timeBase,timeline,differenceConfiguration);
+  assert.deepEqual(unavailable,{...repeat.approximateEffectiveFrameRate,fps:null,reason:'invalid-last-duration'});
+  assert.match(approximateEffectiveFrameRateHTML(unavailable),/无法计算.*末帧时长/);
 });
 
 test('[portable-repeat] shared generic descriptors preserve SHA-256 SHA-512 and SHA3-256 in hex and base64',()=>{

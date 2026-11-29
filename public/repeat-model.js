@@ -1,5 +1,5 @@
 // Integer sample fingerprints and original timestamp evidence. No colour conversion,
-// FPS reconstruction, content-origin inference, or approximate duplicate classifier.
+// FPS reconstruction or inference of the origin of similar frames.
 import {MAX_ANALYSIS_FRAMES} from './analysis-limits.js';
 import {differenceConfiguration,differenceSummary,validateDifferenceFrame,SOURCE_CLASSIFICATION} from './repeat-difference.js';
 import {genericRepeatAlgorithm,validateFrameFingerprint,validFrameDigest} from './repeat-fingerprint.js';
@@ -27,21 +27,40 @@ export function repeatSeconds(ticks,timeBase) {
 }
 
 const effectiveFrameRateMethod='adjacent-exact-presentation-span/v1';
+const approximateEffectiveFrameRateMethod='adjacent-mean-absolute-difference-presentation-span/v1';
 const effectiveFrameRateReasons=['invalid-time-base','missing-pts','non-increasing-pts','invalid-last-duration'];
+export const repeatFreezeNoise=0.001;
+
+function measurePresentationRate(frames,timeBase,timeline,retainedFrames) {
+  const tb=repeatRational(timeBase);
+  if(!tb)return {fps:null,reason:'invalid-time-base'};
+  if(timeline.missingPts)return {fps:null,reason:'missing-pts'};
+  if(timeline.nonIncreasing)return {fps:null,reason:'non-increasing-pts'};
+  const last=frames.at(-1);
+  if(!integer(last.duration)||BigInt(last.duration)<=0n)return {fps:null,reason:'invalid-last-duration'};
+
+  const spanTicks=BigInt(last.pts)+BigInt(last.duration)-BigInt(frames[0].pts);
+  const rate=rationalEvidence(BigInt(retainedFrames)*tb.d,spanTicks*tb.n);
+  return {fps:Number(rate.numerator)/Number(rate.denominator)};
+}
 
 // Inputs are the completed method-2 scan and its exact and timing summaries.
 export function measureEffectiveFrameRate(frames,timeBase,exact,timeline) {
-  const result={method:effectiveFrameRateMethod,fps:null};
-  const tb=repeatRational(timeBase);
-  if(!tb)return {...result,reason:'invalid-time-base'};
-  if(timeline.missingPts)return {...result,reason:'missing-pts'};
-  if(timeline.nonIncreasing)return {...result,reason:'non-increasing-pts'};
-  const last=frames.at(-1);
-  if(!integer(last.duration)||BigInt(last.duration)<=0n)return {...result,reason:'invalid-last-duration'};
+  return {method:effectiveFrameRateMethod,...measurePresentationRate(frames,timeBase,timeline,exact.frames-exact.duplicates)};
+}
 
-  const spanTicks=BigInt(last.pts)+BigInt(last.duration)-BigInt(frames[0].pts);
-  const rate=rationalEvidence(BigInt(exact.frames-exact.duplicates)*tb.d,spanTicks*tb.n);
-  return {...result,fps:Number(rate.numerator)/Number(rate.denominator)};
+export function measureApproximateEffectiveFrameRate(frames,timeBase,timeline,configuration) {
+  const samples=configuration.components.reduce((sum,component)=>sum+component.samples,0);
+  // Match freezedetect's 2^depth normalization. The displayed mean uses peak instead.
+  const codeRange=configuration.peak+1;
+  let duplicateFrames=0;
+  for(let i=1;i<frames.length;i++){
+    const frame=frames[i];
+    const sad=frame.equalPrevious?0:frame.difference.reduce((sum,component)=>sum+component[0],0);
+    if(sad/samples/codeRange<=repeatFreezeNoise)duplicateFrames++;
+  }
+  const rate=measurePresentationRate(frames,timeBase,timeline,frames.length-duplicateFrames);
+  return {method:approximateEffectiveFrameRateMethod,noise:repeatFreezeNoise,duplicateFrames,...rate};
 }
 
 function validEffectiveFrameRate(value) {
@@ -195,6 +214,8 @@ export function* validateRepeatAnalysisSteps(value,stream) {
   if(!value||![1,2].includes(value.configurationVersion)||!['complete','unsupported'].includes(value.status)||!value.source||typeof value.source.signature!=='string'||!hash(value.source.signature))fail('配置/来源');
   const confirmed=value.configurationVersion===2;
   if(Object.hasOwn(value,'effectiveFrameRate')&&(!confirmed||value.status!=='complete'||!validEffectiveFrameRate(value.effectiveFrameRate)))fail('有效帧率');
+  const approximateRate=value.approximateEffectiveFrameRate;
+  if(Object.hasOwn(value,'approximateEffectiveFrameRate')&&(!confirmed||value.status!=='complete'||approximateRate?.method!==approximateEffectiveFrameRateMethod))fail('相邻近似判重有效帧率配置');
   const generic=Object.hasOwn(value,'fingerprint');
   if(generic){if(!confirmed||value.algorithm!==genericRepeatAlgorithm)fail('摘要配置与方法不一致');validateFrameFingerprint(value.fingerprint);}
   if(value.extensions!==undefined)validateReportMetadata(value.extensions);
@@ -222,12 +243,13 @@ export function* validateRepeatAnalysisSteps(value,stream) {
   if(!same(value.exact,yield* repeatExactSummarySteps(value.frames,confirmed))||!same(value.timeline,yield* repeatTimelineSteps(value.frames,value.timeBase,value.gridRates)))fail('派生计数/区间/时间统计');
   if(confirmed){
     if(!same(value.differenceSummary,differenceSummary(value.frames))||!same(value.constant,yield* repeatConstantSegmentsSteps(value.frames,value.timeBase,value.exact))||!same(value.sourceClassification,SOURCE_CLASSIFICATION))fail('差异/样本不变区间统计/来源分类资格');
+    if(approximateRate&&!same(approximateRate,measureApproximateEffectiveFrameRate(value.frames,value.timeBase,value.timeline,value.differenceConfiguration)))fail('相邻近似判重有效帧率与帧差或时间证据不一致');
     if(!Array.isArray(value.tools)||value.tools.length<3||value.tools.length>(generic?32:3)||value.tools.some(t=>!t||typeof t.role!=='string'||(generic?!/^[a-z][a-z0-9._/-]{0,79}$/.test(t.role):!['ffmpeg','ffprobe','node'].includes(t.role))||typeof t.path!=='string'||!t.path||!hash(t.sha256))||new Set(value.tools.map(t=>t.role)).size!==value.tools.length||['ffmpeg','ffprobe','node'].some(role=>!value.tools.some(t=>t.role===role)))fail('工具身份');
   }
   const freeze=value.freeze;
   if(!freeze||!['not-requested','complete','unsupported','unavailable','failed'].includes(freeze.status))fail('静止状态');
   if(freeze.status==='complete') {
-    if(value.timeline.status!=='complete'||freeze.noise!==.001||freeze.durationSeconds!==2||!Array.isArray(freeze.events)||freeze.events.length>value.frames.length*3)fail('静止配置');
+    if(value.timeline.status!=='complete'||freeze.noise!==repeatFreezeNoise||freeze.durationSeconds!==2||!Array.isArray(freeze.events)||freeze.events.length>value.frames.length*3)fail('静止配置');
     let previous=-1;
     for(const e of freeze.events) {
       if(e.frame%8192===0)yield;

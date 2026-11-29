@@ -186,6 +186,8 @@
             <h3>重复帧与时间诊断设置</h3>
             <label><input id="freeze-enabled" type="checkbox" disabled /> 筛查持续静止画面（至少 2 秒）</label>
             <p class="hint">静止筛查按画面变化阈值生成候选，供人工复核；正常静态画面也可能命中。</p>
+            <label><input id="exact-frame-rate-enabled" type="checkbox" checked disabled /> 有效帧率（相邻精确判重）</label>
+            <label><input id="approximate-frame-rate-enabled" type="checkbox" checked disabled /> 有效帧率（相邻近似判重）</label>
           </div>
           </div>
         </fieldset>

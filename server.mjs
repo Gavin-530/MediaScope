@@ -68,17 +68,19 @@ async function loadStartup(){
 if(!process.env.MEDIASCOPE_STARTUP_RESULT)await loadStartup();
 function send(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data))}
 async function body(req,limit=16384){const chunks=[];let size=0;for await(const b of req){size+=b.length;if(size>limit)throw Error('请求过大');chunks.push(b)}return JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}')}
+const repeatFrameRateInputKeys=['exactFrameRate','approximateFrameRate'];
 function analysisTargets(input){
-  for(const key of ['frameAnalysis','bitrate','complexity','repeatAnalysis','freezeDetection'])if(input[key]!==undefined&&typeof input[key]!=='boolean')throw Error('分析目标选项无效');
+  for(const key of ['frameAnalysis','bitrate','complexity','repeatAnalysis','freezeDetection',...repeatFrameRateInputKeys])if(input[key]!==undefined&&typeof input[key]!=='boolean')throw Error('分析目标选项无效');
   const targets={frames:input.frameAnalysis!==false,bitrate:input.bitrate!==false,complexity:input.complexity===true};
   if(input.repeatAnalysis===true)targets.repeat=true;
   if(input.freezeDetection===true&&!targets.repeat)throw Error('持续静止候选需要选择重复帧与时间诊断');
+  if(!targets.repeat&&repeatFrameRateInputKeys.some(key=>Object.hasOwn(input,key)))throw Error('有效帧率选项需要选择重复帧与时间诊断');
   if(!Object.values(targets).some(Boolean))throw Error('请至少选择一个分析目标');
   if(input.bitrateWindowMs!==undefined&&![100,1000].includes(input.bitrateWindowMs))throw Error('码率窗口必须为 100 ms 或 1 秒');
   return targets;
 }
 function normalizeInputPaths(input){
-  if(input.type!=='analyze'&&(Object.hasOwn(input,'repeatAnalysis')||Object.hasOwn(input,'freezeDetection')))throw Error('重复帧选项仅适用于文件分析');
+  if(input.type!=='analyze'&&['repeatAnalysis','freezeDetection',...repeatFrameRateInputKeys].some(key=>Object.hasOwn(input,key)))throw Error('重复帧选项仅适用于文件分析');
   if(input.type==='inspect'||input.type==='analyze'||input.type==='trial')input.file=normalizeMediaPath(input.file);
   if(input.type==='analyze'){
     analysisTargets(input);
@@ -101,7 +103,7 @@ function normalizeInputPaths(input){
 function portableInput(input){const copy=structuredClone(input);delete copy.enqueue;return copy}
 function validatePlanInput(value){
  if(!value||typeof value!=='object'||Array.isArray(value)||!['inspect','analyze','compare','trial'].includes(value.type))throw Error('计划任务类型无效');
- const keys={inspect:['type','file'],analyze:['type','file','stream','frameAnalysis','bitrate','complexity','repeatAnalysis','freezeDetection','sitiWorkers','sitiDevice','sitiSceneStarts','sitiSettings','sitiPreflight','bitrateWindowMs'],compare:['type','reference','candidate','refStream','candidateStream','comparisonMode','timingMode','metrics','vmafModel','confirm','timingConfirmed','playbackConfirmed','chromaConfirmed','chromaAssumptions'],trial:['type','file','stream','start','duration','encoder','depthMode','presets','cpuUsed','crfs','metrics','vmafModel','keepFiles','exportDirectory']}[value.type];
+ const keys={inspect:['type','file'],analyze:['type','file','stream','frameAnalysis','bitrate','complexity','repeatAnalysis','freezeDetection',...repeatFrameRateInputKeys,'sitiWorkers','sitiDevice','sitiSceneStarts','sitiSettings','sitiPreflight','bitrateWindowMs'],compare:['type','reference','candidate','refStream','candidateStream','comparisonMode','timingMode','metrics','vmafModel','confirm','timingConfirmed','playbackConfirmed','chromaConfirmed','chromaAssumptions'],trial:['type','file','stream','start','duration','encoder','depthMode','presets','cpuUsed','crfs','metrics','vmafModel','keepFiles','exportDirectory']}[value.type];
  if(Object.keys(value).some(key=>!keys.includes(key)))throw Error('计划任务包含未知参数');
  const input=structuredClone(value);normalizeInputPaths(input);
  const index=v=>Number.isSafeInteger(v)&&v>=0;
@@ -229,7 +231,10 @@ async function execute(job,input){
         }
       }
       let content=null;if(targets.complexity)content=await stage('测量 SI/TI 内容复杂度',c=>complexity(input.file,stream,c,frames),{phaseIndex:++phaseIndex,phaseCount});
-      const repeatAnalysis=targets.repeat?await stage('原生重复帧与时间诊断',c=>analyzeRepeats(input.file,stream,c,{freeze:input.freezeDetection===true}),{phaseIndex:++phaseIndex,phaseCount}):null;
+      const repeatAnalysis=targets.repeat?await stage('原生重复帧与时间诊断',c=>analyzeRepeats(input.file,stream,c,{
+        freeze:input.freezeDetection===true,exactFrameRate:input.exactFrameRate,
+        approximateFrameRate:input.approximateFrameRate,
+      }),{phaseIndex:++phaseIndex,phaseCount}):null;
       result={...info,metadata:metadataSummary(info),stream:Number(input.stream),analysisTargets:targets,
         ...(repeatAnalysis?{repeatAnalysis}:{}),
         ...(frames?{summary:summarize(frames),frames}:{}),
@@ -401,7 +406,9 @@ const server=http.createServer(async(req,res)=>{
           if(!stream){send(res,409,{error:'原任务视频轨道不可用'});return}
           const settings={...source.sitiSettings,rangeTreatment:'clip-nominal'};
           sitiInput(stream,settings);
-          input=validatePlanInput({...portableInput(source),stream:stream.index,frameAnalysis:false,bitrate:false,complexity:true,repeatAnalysis:false,freezeDetection:false,sitiSettings:settings});
+          const sitiPlan=portableInput(source);
+          for(const key of repeatFrameRateInputKeys)delete sitiPlan[key];
+          input=validatePlanInput({...sitiPlan,stream:stream.index,frameAnalysis:false,bitrate:false,complexity:true,repeatAnalysis:false,freezeDetection:false,sitiSettings:settings});
           queueRunning=true;
         }
         const job=createJob(input);pump();send(res,202,{id:job.id});return;

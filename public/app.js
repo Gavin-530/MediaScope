@@ -8,7 +8,7 @@ import { plot, gopOverview } from "./charts.js";
 import { basicInfoHTML, initBasicInfo } from "./basic-info.js";
 import {vmafModels} from "./vmaf.js";
 import {validateSitiSceneStarts,validateSitiSettings,sitiPreflightSettingsKey} from "./siti.js";
-import {repeatHTML,initRepeat,effectiveFrameRateHTML} from './repeat-view.js';
+import {repeatHTML,initRepeat,effectiveFrameRateHTML,approximateEffectiveFrameRateHTML} from './repeat-view.js';
 import {
   parseCrfs,
   trialBdRate,
@@ -611,8 +611,11 @@ $("#file").oninput = () => {
 $("#file").onchange = () => void readFileInfo();
 $("#file").onkeydown = event => { if (event.key === "Enter") { event.preventDefault(); void readFileInfo(); } };
 const syncSitiWorkers = () => {
-  $("#repeat-options").classList.toggle("hidden", !$("#repeat-enabled").checked);
-  $("#freeze-enabled").disabled = !$("#repeat-enabled").checked;
+  const repeatEnabled=$("#repeat-enabled").checked;
+  $("#repeat-options").classList.toggle("hidden", !repeatEnabled);
+  for(const selector of ['#freeze-enabled','#exact-frame-rate-enabled','#approximate-frame-rate-enabled']){
+    $(selector).disabled=!repeatEnabled;
+  }
   $("#bitrate-options").classList.toggle("hidden", !$("#bitrate-enabled").checked);
   $("#bitrate-window").disabled = !$("#bitrate-enabled").checked;
   $("#siti-settings").classList.toggle("hidden", !$("#complexity").checked);
@@ -926,7 +929,11 @@ $("#enqueue-analyze").onclick = () => {
     complexity: $("#complexity").checked,
     frameAnalysis: $("#frame-analysis").checked,
     bitrate: $("#bitrate-enabled").checked,
-    ...($("#repeat-enabled").checked?{repeatAnalysis:true,freezeDetection:$("#freeze-enabled").checked}:{}),
+    ...($("#repeat-enabled").checked?{
+      repeatAnalysis:true,freezeDetection:$("#freeze-enabled").checked,
+      exactFrameRate:$("#exact-frame-rate-enabled").checked,
+      approximateFrameRate:$("#approximate-frame-rate-enabled").checked,
+    }:{}),
     ...($("#bitrate-enabled").checked ? {bitrateWindowMs: Number($("#bitrate-window").value)} : {}),
     sitiWorkers: $("#siti-workers").value,
     sitiDevice: $("#siti-device").value,
@@ -1330,7 +1337,7 @@ function renderMedia(r,owner) {
     const repeat=r.repeatAnalysis,exact=repeat.exact;
     html+=section('保存的重复帧结果',repeat.status==='complete'?metricStrip([
       ['显示帧数',exact.frames],['相邻比较次数',exact.comparisons],['相邻精确重复帧数',exact.duplicates],['连续重复段',exact.runs.length],
-    ])+effectiveFrameRateHTML(repeat)+`<p class="hint">${repeat.configurationVersion===1?'旧方法记录相邻帧 SHA-256 相同，未进行逐值确认。':'方法 2 记录原生样本直接比较及整数差异。'}这些计数可能包含正常静止画面，不代表录制丢帧或编码前画面重用。本页读取保存结果，不重新计算摘要或原始样本。</p>`:`<p class="hint">重复帧测量不可用：${esc(repeat.reason)}</p>`);
+    ])+effectiveFrameRateHTML(repeat)+approximateEffectiveFrameRateHTML(repeat.approximateEffectiveFrameRate)+`<p class="hint">${repeat.configurationVersion===1?'旧方法记录相邻帧 SHA-256 相同，未进行逐值确认。':'方法 2 记录原生样本直接比较及整数差异。'}这些计数可能包含正常静止画面，不代表录制丢帧或编码前画面重用。本页读取保存结果，不重新计算摘要或原始样本。</p>`:`<p class="hint">重复帧测量不可用：${esc(repeat.reason)}</p>`);
   } else if(r.repeatAnalysis)html+=repeatHTML(r.repeatAnalysis);
   else if(r.type==='analyze')html+='<p class="hint">本次未计算重复帧与时间诊断。选择该分析目标后重新运行可取得证据。</p>';
   if (r.type === "analyze" || r.frames) {

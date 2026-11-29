@@ -8,7 +8,7 @@ import {freemem} from 'node:os';
 import {setImmediate as yieldNow} from 'node:timers/promises';
 import {FF,FP,run,checkAnalysisMemory,decodeThreadCount,normalizeMediaPath,probe,video} from './engine.mjs';
 import {MAX_ANALYSIS_FRAMES} from './public/analysis-limits.js';
-import {repeatFrameFormat,repeatRational,repeatExactSummarySteps,repeatTimelineSteps,repeatFreezeSegments,repeatConstantSegmentsSteps,measureEffectiveFrameRate,validateRepeatAnalysisSteps} from './public/repeat-model.js';
+import {repeatFrameFormat,repeatRational,repeatExactSummarySteps,repeatTimelineSteps,repeatFreezeSegments,repeatFreezeNoise,repeatConstantSegmentsSteps,measureEffectiveFrameRate,measureApproximateEffectiveFrameRate,validateRepeatAnalysisSteps} from './public/repeat-model.js';
 import {differenceConfiguration,differenceSummary,SOURCE_CLASSIFICATION} from './public/repeat-difference.js';
 import {NativeSampleComparison} from './repeat-samples.mjs';
 
@@ -157,7 +157,7 @@ async function frozen(file,stream,frames,timeline,ctx) {
   try {
     await run(FF,['-hide_banner','-nostdin','-v','error','-xerror','-copyts','-noautorotate','-noauto_conversion_filters','-reinit_filter','0',
       '-threads:v',String(decodeThreadCount(ctx.decodeThreads)),'-i',file,'-map',`0:${stream.index}`,'-an','-sn',
-      '-vf','freezedetect=noise=0.001:duration=2,metadata=mode=print:file=-','-fps_mode','passthrough','-enc_time_base','filter','-f','null','-'],ctx,line=>{
+      '-vf',`freezedetect=noise=${repeatFreezeNoise}:duration=2,metadata=mode=print:file=-`,'-fps_mode','passthrough','-enc_time_base','filter','-f','null','-'],ctx,line=>{
       const header=/^frame:(\d+)\s+pts:(-?\d+)\s+pts_time:/.exec(line);
       if(header){frame=Number(header[1]);filterPts=header[2];return;}
       const m=/^lavfi\.freezedetect\.freeze_(start|duration|end)=(.+)$/.exec(line);
@@ -165,7 +165,7 @@ async function frozen(file,stream,frames,timeline,ctx) {
       if(frame===null||frame>=frames.length||!Number.isFinite(Number(m[2]))||events.length>=frames.length*3)throw Error('持续静止事件缺少有效的帧或时间');
       events.push({kind:m[1],value:m[2],frame,filterPts});
     });
-    return {status:'complete',noise:.001,durationSeconds:2,events,segments:repeatFreezeSegments(events)};
+    return {status:'complete',noise:repeatFreezeNoise,durationSeconds:2,events,segments:repeatFreezeSegments(events)};
   }catch(e) {
     if(ctx.signal?.aborted)throw e;
     return {status:'failed',reason:e.message};
@@ -218,9 +218,15 @@ export async function analyzeRepeats(file,stream,ctx={},options={}) {
   if(await repeatContentSha256(file,ctx)!==source.contentSha256)throw Error('源文件内容在重复分析期间发生变化；不采用已读取的结果');
   await unchanged(file,signature);
   const constant=await collectSteps(repeatConstantSegmentsSteps(frames,timeBase,exact),ctx,'核对持续样本不变区间');
-  const effectiveFrameRate=measureEffectiveFrameRate(frames,timeBase,exact,timeline);
+  const differences=differenceSummary(frames);
   const result={configurationVersion:2,status:'complete',source,sampleFormat:format,algorithm:'native-bytes-equal+FFmpeg/rawvideo/framehash/SHA256',
-    tools,sourceClassification:{...SOURCE_CLASSIFICATION},differenceConfiguration:differenceConfiguration(format),differenceSummary:differenceSummary(frames),constant,timeBase,hashTimeBase,gridRates,frames,exact,timeline,freeze,effectiveFrameRate,...fingerprintCounts};
+    tools,sourceClassification:{...SOURCE_CLASSIFICATION},differenceConfiguration:differenceConfiguration(format),differenceSummary:differences,constant,timeBase,hashTimeBase,gridRates,frames,exact,timeline,freeze,...fingerprintCounts};
+  if(options.exactFrameRate!==false){
+    result.effectiveFrameRate=measureEffectiveFrameRate(frames,timeBase,exact,timeline);
+  }
+  if(options.approximateFrameRate===true){
+    result.approximateEffectiveFrameRate=measureApproximateEffectiveFrameRate(frames,timeBase,timeline,result.differenceConfiguration);
+  }
   await collectSteps(validateRepeatAnalysisSteps(result,stream),ctx,'复核完整重复分析证据');
   return result;
 }

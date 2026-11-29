@@ -235,6 +235,7 @@
         "repeat"
       ],
       "requirements": [
+        "repeat.effective-frame-rate",
         "repeat.admission",
         "repeat.samples",
         "repeat.measurement",
@@ -259,6 +260,7 @@
         "repeat"
       ],
       "requirements": [
+        "repeat.effective-frame-rate",
         "repeat.admission",
         "repeat.samples",
         "repeat.measurement",
@@ -302,6 +304,7 @@
         "desktop"
       ],
       "requirements": [
+        "repeat.effective-frame-rate",
         "jobs.api",
         "jobs.admission",
         "jobs.retention",
@@ -454,6 +457,7 @@
         "jobs"
       ],
       "requirements": [
+        "repeat.effective-frame-rate",
         "jobs.api",
         "jobs.admission",
         "jobs.retention",
@@ -684,6 +688,7 @@
         "ui"
       ],
       "requirements": [
+        "repeat.effective-frame-rate",
         "ui.notes",
         "ui.geometry",
         "ui.interaction",
@@ -827,6 +832,7 @@
         "repeat"
       ],
       "requirements": [
+        "repeat.effective-frame-rate",
         "repeat.admission",
         "repeat.samples",
         "repeat.measurement",
@@ -836,7 +842,9 @@
         "repeatRational",
         "rationalEvidence",
         "repeatSeconds",
+        "repeatFreezeNoise",
         "measureEffectiveFrameRate",
+        "measureApproximateEffectiveFrameRate",
         "repeatFrameFormat",
         "repeatExactSummary",
         "repeatConstantSegments",
@@ -845,6 +853,7 @@
         "validateRepeatAnalysis"
       ],
       "functions": [
+        "measurePresentationRate",
         "validEffectiveFrameRate",
         "finish",
         "same"
@@ -858,6 +867,7 @@
         "ui"
       ],
       "requirements": [
+        "repeat.effective-frame-rate",
         "repeat.admission",
         "repeat.samples",
         "repeat.measurement",
@@ -868,10 +878,13 @@
       ],
       "exports": [
         "effectiveFrameRateHTML",
+        "approximateEffectiveFrameRateHTML",
         "repeatHTML",
         "initRepeat"
       ],
-      "functions": [],
+      "functions": [
+        "missingRateCardHTML"
+      ],
       "shipment": "source"
     },
     {
@@ -999,6 +1012,7 @@
         "ui"
       ],
       "requirements": [
+        "repeat.effective-frame-rate",
         "ui.notes",
         "ui.geometry",
         "ui.interaction"
@@ -1787,104 +1801,104 @@
       "index": 36
     },
     {
-      "tag": "button",
-      "id": "enqueue-analyze",
+      "tag": "input",
+      "id": "exact-frame-rate-enabled",
       "key": null,
       "index": 37
     },
     {
       "tag": "input",
-      "id": "reference",
+      "id": "approximate-frame-rate-enabled",
       "key": null,
       "index": 38
     },
     {
       "tag": "button",
+      "id": "enqueue-analyze",
+      "key": null,
+      "index": 39
+    },
+    {
+      "tag": "input",
+      "id": "reference",
+      "key": null,
+      "index": 40
+    },
+    {
+      "tag": "button",
       "id": null,
       "key": "target=reference",
-      "index": 39
+      "index": 41
     },
     {
       "tag": "input",
       "id": "refStream",
       "key": null,
-      "index": 40
+      "index": 42
     },
     {
       "tag": "input",
       "id": "candidate",
       "key": null,
-      "index": 41
+      "index": 43
     },
     {
       "tag": "button",
       "id": null,
       "key": "target=candidate",
-      "index": 42
+      "index": 44
     },
     {
       "tag": "input",
       "id": "candidateStream",
       "key": null,
-      "index": 43
+      "index": 45
     },
     {
       "tag": "select",
       "id": "comparison-mode",
       "key": null,
-      "index": 44
+      "index": 46
     },
     {
       "tag": "select",
       "id": "timing-mode",
       "key": null,
-      "index": 45
+      "index": 47
     },
     {
       "tag": "input",
       "id": "timing-confirm",
       "key": null,
-      "index": 46
+      "index": 48
     },
     {
       "tag": "input",
       "id": "playback-confirm",
       "key": null,
-      "index": 47
+      "index": 49
     },
     {
       "tag": "input",
       "id": "chroma-confirm-mode",
       "key": null,
-      "index": 48
+      "index": 50
     },
     {
       "tag": "select",
       "id": "reference-chroma",
       "key": null,
-      "index": 49
+      "index": 51
     },
     {
       "tag": "select",
       "id": "candidate-chroma",
       "key": null,
-      "index": 50
-    },
-    {
-      "tag": "input",
-      "id": "chroma-confirm",
-      "key": null,
-      "index": 51
-    },
-    {
-      "tag": "input",
-      "id": null,
-      "key": null,
       "index": 52
     },
     {
       "tag": "input",
-      "id": null,
+      "id": "chroma-confirm",
       "key": null,
       "index": 53
     },
@@ -1895,80 +1909,80 @@
       "index": 54
     },
     {
-      "tag": "select",
-      "id": "vmaf-model",
+      "tag": "input",
+      "id": null,
       "key": null,
       "index": 55
     },
     {
       "tag": "input",
-      "id": "confirm",
+      "id": null,
       "key": null,
       "index": 56
+    },
+    {
+      "tag": "select",
+      "id": "vmaf-model",
+      "key": null,
+      "index": 57
+    },
+    {
+      "tag": "input",
+      "id": "confirm",
+      "key": null,
+      "index": 58
     },
     {
       "tag": "button",
       "id": "compare",
       "key": null,
-      "index": 57
+      "index": 59
     },
     {
       "tag": "button",
       "id": "enqueue-compare",
       "key": null,
-      "index": 58
+      "index": 60
     },
     {
       "tag": "input",
       "id": "trial-file",
       "key": null,
-      "index": 59
+      "index": 61
     },
     {
       "tag": "button",
       "id": null,
       "key": "target=trial-file",
-      "index": 60
+      "index": 62
     },
     {
       "tag": "input",
       "id": "trial-stream",
       "key": null,
-      "index": 61
+      "index": 63
     },
     {
       "tag": "input",
       "id": "trial-start",
       "key": null,
-      "index": 62
+      "index": 64
     },
     {
       "tag": "input",
       "id": "trial-duration",
       "key": null,
-      "index": 63
+      "index": 65
     },
     {
       "tag": "select",
       "id": "trial-encoder",
       "key": null,
-      "index": 64
+      "index": 66
     },
     {
       "tag": "select",
       "id": "trial-depth",
-      "key": null,
-      "index": 65
-    },
-    {
-      "tag": "input",
-      "id": null,
-      "key": null,
-      "index": 66
-    },
-    {
-      "tag": "input",
-      "id": null,
       "key": null,
       "index": 67
     },
@@ -2022,141 +2036,153 @@
     },
     {
       "tag": "input",
-      "id": "trial-cpu",
+      "id": null,
       "key": null,
       "index": 76
     },
     {
       "tag": "input",
-      "id": "trial-crfs",
+      "id": null,
       "key": null,
       "index": 77
     },
     {
       "tag": "input",
-      "id": "trial-vmaf",
+      "id": "trial-cpu",
       "key": null,
       "index": 78
     },
     {
       "tag": "input",
-      "id": "trial-keep",
+      "id": "trial-crfs",
       "key": null,
       "index": 79
     },
     {
-      "tag": "select",
-      "id": "trial-vmaf-model",
+      "tag": "input",
+      "id": "trial-vmaf",
       "key": null,
       "index": 80
     },
     {
       "tag": "input",
-      "id": "trial-save-directory",
+      "id": "trial-keep",
       "key": null,
       "index": 81
     },
     {
-      "tag": "button",
-      "id": "trial-save-picker",
+      "tag": "select",
+      "id": "trial-vmaf-model",
       "key": null,
       "index": 82
     },
     {
-      "tag": "button",
-      "id": "trial",
+      "tag": "input",
+      "id": "trial-save-directory",
       "key": null,
       "index": 83
     },
     {
       "tag": "button",
-      "id": "enqueue-trial",
+      "id": "trial-save-picker",
       "key": null,
       "index": 84
     },
     {
       "tag": "button",
-      "id": "queue-start",
+      "id": "trial",
       "key": null,
       "index": 85
     },
     {
       "tag": "button",
-      "id": "queue-pause",
+      "id": "enqueue-trial",
       "key": null,
       "index": 86
     },
     {
       "tag": "button",
-      "id": "queue-clear",
+      "id": "queue-start",
       "key": null,
       "index": 87
     },
     {
       "tag": "button",
-      "id": "queue-history-clear",
+      "id": "queue-pause",
       "key": null,
       "index": 88
+    },
+    {
+      "tag": "button",
+      "id": "queue-clear",
+      "key": null,
+      "index": 89
+    },
+    {
+      "tag": "button",
+      "id": "queue-history-clear",
+      "key": null,
+      "index": 90
     },
     {
       "tag": "select",
       "id": "export-result-scope",
       "key": null,
-      "index": 89
+      "index": 91
     },
     {
       "tag": "select",
       "id": "export-plan-scope",
       "key": null,
-      "index": 90
+      "index": 92
     },
     {
       "tag": "button",
       "id": "export-portable",
       "key": null,
-      "index": 91
+      "index": 93
     },
     {
       "tag": "button",
       "id": "result-clear",
       "key": null,
-      "index": 92
+      "index": 94
     },
     {
       "tag": "button",
       "id": "toggle-snap",
       "key": null,
-      "index": 93
+      "index": 95
     },
     {
       "tag": "button",
       "id": "toggle-island",
       "key": null,
-      "index": 94
+      "index": 96
     },
     {
       "tag": "button",
       "id": "cancel",
       "key": null,
-      "index": 95
+      "index": 97
     },
     {
       "tag": "button",
       "id": "inspect-export",
       "key": null,
-      "index": 96
+      "index": 98
     },
     {
       "tag": "button",
       "id": "compare-export",
       "key": null,
-      "index": 97
+      "index": 99
     },
     {
       "tag": "button",
       "id": "trial-export",
       "key": null,
-      "index": 98
+      "index": 100
     }
   ],
   "requirements": [
@@ -3590,6 +3616,19 @@
         "ui.workflow.selection-export"
       ],
       "inputs": []
+    },
+    {
+      "id": "repeat.effective-frame-rate",
+      "module": "repeat",
+      "title": "有效帧率",
+      "criterion": "相邻精确与近似判重各自按原始呈现时长计算，可独立开关。验证阈值边界、相邻帧比较、原始时间证据及可选结果的保存。",
+      "oracle": "ITU 计数与呈现时长示例、锁定的 FFmpeg FATE 参考、FFmpeg freezedetect 均差公式与独立整数边界、真实浏览器和报告往返",
+      "cases": [
+        "repeat.original-pts-offset-and-vfr-holds-agree-with-separate-ffprobe-inte.b9ddd687",
+        "repeat.non-adjacent-sha256-recurrence",
+        "reports.legacy-0-4-and-draft-0-5-method-1-2-data-retain-their-original-evi.a7e520d9",
+        "ui.one-native-16-bit-code-difference-is-nonzero-and-legacy-imports-re.ee2514a3"
+      ]
     },
     {
       "id": "repeat.measurement",

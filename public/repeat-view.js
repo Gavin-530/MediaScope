@@ -33,6 +33,22 @@ export function effectiveFrameRateHTML(r,{card=false}={}){
   return `<p class="hint" id="repeat-effective-frame-rate"><strong${timing}>有效帧率</strong> ${esc(rate?`${value}（${note}）`:note)}</p>`;
 }
 
+const fpsFormat={maximumSignificantDigits:8};
+
+function missingRateCardHTML(id,label){
+  return `<div class="card repeat-rate-missing" id="${id}"><span>${label}</span><strong>未保存</strong></div>`;
+}
+
+export function approximateEffectiveFrameRateHTML(rate,recomputed=false){
+  const label='有效帧率（相邻近似判重）';
+  if(!rate)return missingRateCardHTML('repeat-approximate-effective-frame-rate',label);
+
+  const value=rate.fps===null?'无法计算':`${rate.fps.toLocaleString('zh-CN',fpsFormat)} fps`;
+  const method=`静止检测均差阈值 ${rate.noise}`;
+  const note=rate.fps===null?effectiveFrameRateReasons[rate.reason]:recomputed?'由报告复算':'';
+  return `<div class="card" id="repeat-approximate-effective-frame-rate"><span title="${esc(method)}">${label}</span><strong>${esc(value)}</strong>${note?`<span>${esc(note)}</span>`:''}</div>`;
+}
+
 export function repeatHTML(r){
   if(r.status!=='complete')return `<section class="section" id="repeat-result" data-analysis-target="repeat"><h3>重复帧与时间诊断</h3><p class="notice">不支持：${esc(r.reason)}</p></section>`;
   const x=r.exact,t=r.timeline,f=r.freeze;
@@ -53,6 +69,7 @@ export function repeatHTML(r){
   ];
   return `<section class="section" id="repeat-result" data-analysis-target="repeat"><h3>重复帧与时间诊断</h3>
     <div class="cards repeat-cards">${cards.join('')}</div>
+    <div class="cards repeat-cards">${approximateEffectiveFrameRateHTML(r.approximateEffectiveFrameRate)}</div>
     ${r.configurationVersion===2?`<div class="repeat-statistics">
     <p class="hint" id="repeat-fingerprint-duplicates"><strong>全片同指纹重复</strong> ${r.duplicateFingerprintFrames===undefined?'该报告未保存此指标':`${r.duplicateFingerprintFrames.toLocaleString('zh-CN')} 帧`}</p>
     <p class="hint" id="repeat-non-adjacent"><strong>非相邻同指纹复现</strong> ${r.nonAdjacentFingerprintRuns===undefined?'该报告未保存此指标':`${r.nonAdjacentFingerprintRuns.toLocaleString('zh-CN')} 段`}</p>
