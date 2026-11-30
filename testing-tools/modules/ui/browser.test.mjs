@@ -974,6 +974,21 @@ scenario('[repeat-analysis] one native 16-bit code difference is nonzero and leg
   await host.locator('#repeat-evidence > summary').click();assert.equal(await host.locator('#repeat-differences').isVisible(),true);
   const row=await host.locator('[data-rows="frames"] tbody tr').nth(2).locator('td').allTextContents();
   assert.deepEqual(row.slice(5,9),['否','1','1','1']);
+  const older=structuredClone(report);
+  older.producer.applicationVersion='0.3.1';
+  delete older.repeatAnalysis.effectiveFrameRate;
+  delete older.repeatAnalysis.approximateEffectiveFrameRate;
+  delete older.repeatAnalysis.duplicateFingerprintFrames;
+  delete older.repeatAnalysis.nonAdjacentFingerprintRuns;
+  const olderFile=path.join(dir,'older-method-2.json');
+  await saveImportFixture(olderFile,older);
+  await importReport(page,olderFile);
+  assert.equal(await host.locator('#repeat-effective-frame-rate strong').innerText(),'0.66666667 fps');
+  assert.equal(await host.locator('#repeat-approximate-effective-frame-rate strong').innerText(),'0.16666667 fps');
+  assert.equal(await host.locator('#repeat-effective-frame-rate strong + span').innerText(),'由报告复算');
+  assert.equal(await host.locator('#repeat-approximate-effective-frame-rate strong + span').innerText(),'由报告复算');
+  const olderRestored=await download(page,'#inspect-export',path.join(dir,'older-method-2-restored.json'));
+  assert.deepEqual(olderRestored.results[0].report,older);
   const legacy=structuredClone(report);legacy.repeatAnalysis.configurationVersion=1;legacy.repeatAnalysis.algorithm='FFmpeg/rawvideo/framehash/SHA256';
   for(const key of ['differenceConfiguration','differenceSummary','constant','sourceClassification','tools','effectiveFrameRate','approximateEffectiveFrameRate','nonAdjacentFingerprintRuns','duplicateFingerprintFrames'])delete legacy.repeatAnalysis[key];delete legacy.repeatAnalysis.source.contentSha256;
   for(const f of legacy.repeatAnalysis.frames){delete f.equalPrevious;delete f.difference;}

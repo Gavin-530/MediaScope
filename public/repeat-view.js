@@ -1,4 +1,4 @@
-import {repeatSeconds} from './repeat-model.js';
+import {repeatSeconds,measureOriginalFrameRate,measureEffectiveFrameRate,measureApproximateEffectiveFrameRate} from './repeat-model.js';
 import {repeatCsvParts} from './repeat-csv.js';
 import {differenceDisplay} from './repeat-difference.js';
 
@@ -18,15 +18,14 @@ const effectiveFrameRateReasons={
   'invalid-last-duration':'末帧时长缺失或非正值',
 };
 
-export function effectiveFrameRateHTML(r,{card=false}={}){
-  const rate=r.effectiveFrameRate;
+export function effectiveFrameRateHTML(r,{card=false,rate=r.effectiveFrameRate,recomputed=false}={}){
   let value='未保存',note='该报告未保存此指标';
   if(rate?.fps===null){
     value='无法计算';
     note=effectiveFrameRateReasons[rate.reason];
   }else if(rate){
     value=`${rate.fps.toLocaleString('zh-CN',{maximumSignificantDigits:8})} fps`;
-    note='扣除相邻精确重复';
+    note=recomputed?'由报告复算':'扣除相邻精确重复';
   }
   const timing=rate?.fps>0?' title="全程平均值，按 FFprobe 报告的末帧时长计算"':'';
   if(card)return `<div class="card" id="repeat-effective-frame-rate"><span>有效帧率</span><strong>${esc(value)}</strong><span${timing}>${esc(note)}</span></div>`;
@@ -49,9 +48,27 @@ export function approximateEffectiveFrameRateHTML(rate,recomputed=false){
   return `<div class="card" id="repeat-approximate-effective-frame-rate"><span title="${esc(method)}">${label}</span><strong>${esc(value)}</strong>${note?`<span>${esc(note)}</span>`:''}</div>`;
 }
 
-export function repeatHTML(r){
+function repeatRates(r,producerVersion){
+  const original=measureOriginalFrameRate(r.frames,r.timeBase,r.timeline);
+  // Releases before 0.3.3 did not offer these frame-rate settings. A missing
+  // result in later reports can mean the user explicitly disabled its calculation.
+  const legacyEvidence=r.configurationVersion===2&&/^0\.3\.[0-2]$/.test(producerVersion??'')&&original.fps!==null;
+  return {
+    original,
+    exact:r.effectiveFrameRate??(legacyEvidence?measureEffectiveFrameRate(r.frames,r.timeBase,r.exact,r.timeline):undefined),
+    approximate:r.approximateEffectiveFrameRate??(legacyEvidence?measureApproximateEffectiveFrameRate(r.frames,r.timeBase,r.timeline,r.differenceConfiguration):undefined),
+  };
+}
+
+export function repeatRateCardsHTML(r,producerVersion){
+  const rates=repeatRates(r,producerVersion);
+  return effectiveFrameRateHTML(r,{rate:rates.exact,recomputed:!r.effectiveFrameRate})+approximateEffectiveFrameRateHTML(rates.approximate,!r.approximateEffectiveFrameRate);
+}
+
+export function repeatHTML(r,producerVersion){
   if(r.status!=='complete')return `<section class="section" id="repeat-result" data-analysis-target="repeat"><h3>重复帧与时间诊断</h3><p class="notice">不支持：${esc(r.reason)}</p></section>`;
   const x=r.exact,t=r.timeline,f=r.freeze;
+  const rates=repeatRates(r,producerVersion);
   const timing=t.status!=='complete'?states[t.status]:r.frames.length<2?'仅 1 帧，无相邻间隔':`${t.intervals.length} 种间隔`;
   const timingNote=!r.timeBase?'缺少有效时间基，无法换算秒数或核对帧率网格。':t.missingPts===r.frames.length?'所有帧均缺少原始时间戳，无法计算相邻间隔。':r.frames.length<2?'':t.status==='partial'?'原始时间戳有缺失或非递增，不能据此确认完整时间轴。':'原始时间戳完整且严格递增。';
   const exactNote=x.comparisons?'':'仅有一帧，无法比较相邻画面或计算相邻间隔。';
@@ -64,12 +81,12 @@ export function repeatHTML(r){
   const cards=[
     card('分析规模',`${x.frames.toLocaleString('zh-CN')} 帧`,null),
     card(adjacentLabel,`${x.duplicates.toLocaleString('zh-CN')} 帧`,x.ratio===null?'比例不可计算':`占相邻比较 ${(x.ratio*100).toLocaleString('zh-CN',{maximumFractionDigits:4})}%`,{title:interpretation}),
-    effectiveFrameRateHTML(r,{card:true}),
+    effectiveFrameRateHTML(r,{card:true,rate:rates.exact,recomputed:!r.effectiveFrameRate}),
     card('连续重复段',`${x.runs.length.toLocaleString('zh-CN')} 段`,r.configurationVersion===2?`原 PTS 证实 ≥2 秒：${r.constant.segments.length.toLocaleString('zh-CN')} 段${r.constant.status==='complete'?'':` · ${states[r.constant.status]}`}`:null,{noteId:'repeat-constant-summary'}),
   ];
   return `<section class="section" id="repeat-result" data-analysis-target="repeat"><h3>重复帧与时间诊断</h3>
     <div class="cards repeat-cards">${cards.join('')}</div>
-    <div class="cards repeat-cards">${approximateEffectiveFrameRateHTML(r.approximateEffectiveFrameRate)}</div>
+    <div class="cards repeat-cards">${approximateEffectiveFrameRateHTML(rates.approximate,!r.approximateEffectiveFrameRate)}</div>
     ${r.configurationVersion===2?`<div class="repeat-statistics">
     <p class="hint" id="repeat-fingerprint-duplicates"><strong>全片同指纹重复</strong> ${r.duplicateFingerprintFrames===undefined?'该报告未保存此指标':`${r.duplicateFingerprintFrames.toLocaleString('zh-CN')} 帧`}</p>
     <p class="hint" id="repeat-non-adjacent"><strong>非相邻同指纹复现</strong> ${r.nonAdjacentFingerprintRuns===undefined?'该报告未保存此指标':`${r.nonAdjacentFingerprintRuns.toLocaleString('zh-CN')} 段`}</p>

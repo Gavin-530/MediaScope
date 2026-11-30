@@ -843,6 +843,7 @@
         "rationalEvidence",
         "repeatSeconds",
         "repeatFreezeNoise",
+        "measureOriginalFrameRate",
         "measureEffectiveFrameRate",
         "measureApproximateEffectiveFrameRate",
         "repeatFrameFormat",
@@ -879,11 +880,13 @@
       "exports": [
         "effectiveFrameRateHTML",
         "approximateEffectiveFrameRateHTML",
+        "repeatRateCardsHTML",
         "repeatHTML",
         "initRepeat"
       ],
       "functions": [
-        "missingRateCardHTML"
+        "missingRateCardHTML",
+        "repeatRates"
       ],
       "shipment": "source"
     },
@@ -3621,7 +3624,7 @@
       "id": "repeat.effective-frame-rate",
       "module": "repeat",
       "title": "有效帧率",
-      "criterion": "相邻精确与近似判重各自按原始呈现时长计算，可独立开关。验证阈值边界、相邻帧比较、原始时间证据及可选结果的保存。",
+      "criterion": "相邻精确与近似判重各自按原始呈现时长计算。验证原始 PTS、末帧时长、阈值边界、相邻帧比较、独立开关、报告复算与显示。",
       "oracle": "ITU 计数与呈现时长示例、锁定的 FFmpeg FATE 参考、FFmpeg freezedetect 均差公式与独立整数边界、真实浏览器和报告往返",
       "cases": [
         "repeat.original-pts-offset-and-vfr-holds-agree-with-separate-ffprobe-inte.b9ddd687",

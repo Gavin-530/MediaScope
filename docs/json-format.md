@@ -51,7 +51,7 @@ JSON 数据类型依据 [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259)，Bas
 
 导入按方法版本核对完整字段、整数边界及派生量；重新导出保留方法版本和原始测量。来源/工具摘要和内部一致性不能证明测量实现没有缺陷。已有实现缺陷影响的报告须在可靠实现中重新分析，不能通过修改JSON版本或补字段追认原结果。
 
-已完成的方法 2 报告可在 `repeatAnalysis.effectiveFrameRate` 中保存有效帧率。其 `method` 为 `adjacent-exact-presentation-span/v1`，`fps` 为分析时保存的有限正数，单位为帧/秒。不可计算时 `fps` 为 `null`，并保存一个 `reason`，取值为 `invalid-time-base`、`missing-pts`、`non-increasing-pts` 或 `invalid-last-duration`。对象缺失表示报告未保存此指标。导入校验该对象的方法、结构和值域，按原值展示及重新导出，并核对帧数、时间轴等原有证据。 [计算与取时规则](repeat-analysis.md#有效帧率)
+已完成的方法 2 报告可在 `repeatAnalysis.effectiveFrameRate` 中保存有效帧率。其 `method` 为 `adjacent-exact-presentation-span/v1`，`fps` 为分析时保存的有限正数，单位为帧/秒。不可计算时 `fps` 为 `null`，并保存一个 `reason`，取值为 `invalid-time-base`、`missing-pts`、`non-increasing-pts` 或 `invalid-last-duration`。对象缺失表示报告未保存此指标。导入校验该对象的方法、结构和值域，按原值展示及重新导出，并核对帧数、时间轴等原有证据。0.3.0–0.3.2 生成的方法 2 报告具备完整时间证据时，界面自动复算未保存的有效帧率。相邻精确判重用保存的计数，相邻近似判重用保存的帧差和固定阈值 `0.001`。重新导出沿用原报告字段。 [计算与取时规则](repeat-analysis.md#有效帧率)
 
 启用相邻近似判重的方法 2 报告另存 `repeatAnalysis.approximateEffectiveFrameRate`。其 `method` 为 `adjacent-mean-absolute-difference-presentation-span/v1`，`noise` 固定为 `0.001`，`duplicateFrames` 为归一化均差不超过阈值的相邻比较数，含逐值相等帧。`fps` 和不可计算时的 `reason` 沿用上述取时口径。导入核对保存值与逐帧 SAD、样本配置、显示帧数及原始时间证据一致，字段缺失的报告保留原样。 [相邻近似判重定义](repeat-analysis.md#相邻近似判重)
 

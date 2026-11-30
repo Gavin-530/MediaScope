@@ -44,6 +44,10 @@ function measurePresentationRate(frames,timeBase,timeline,retainedFrames) {
   return {fps:Number(rate.numerator)/Number(rate.denominator)};
 }
 
+export function measureOriginalFrameRate(frames,timeBase,timeline) {
+  return measurePresentationRate(frames,timeBase,timeline,frames.length);
+}
+
 // Inputs are the completed method-2 scan and its exact and timing summaries.
 export function measureEffectiveFrameRate(frames,timeBase,exact,timeline) {
   return {method:effectiveFrameRateMethod,...measurePresentationRate(frames,timeBase,timeline,exact.frames-exact.duplicates)};
