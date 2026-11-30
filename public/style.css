@@ -537,18 +537,17 @@ input[type="checkbox"] {
 }
 
 .repeat-cards {
-  display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  align-items: flex-start;
   gap: 12px 20px;
-  margin: 0 0 4px;
+  margin: 0 0 12px;
 }
 
 .repeat-cards > .card {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 3px 10px;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  text-align: center;
+  gap: 3px;
   min-width: 0;
   max-width: 100%;
   padding: 0;
@@ -561,10 +560,20 @@ input[type="checkbox"] {
 }
 
 .repeat-cards > .card:hover { transform: none; }
-.repeat-cards .card > span:first-child { flex-basis: 100%; }
-.repeat-cards .card > strong { font-size: 24px; margin: 0; }
-.repeat-cards .card > strong + span { margin: 0; font-size: 12px; }
-.repeat-cards .card > [title] { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
+.repeat-cards .card > strong, .repeat-cards .repeat-value-with-note > strong { font-size: 24px; margin: 0; }
+.repeat-cards .repeat-rate-missing > strong { font-size: 14px; color: var(--muted); font-weight: 500; }
+.repeat-cards .card > span:not(:first-child), .repeat-value-with-note > span { margin: 0; font-size: 12px; color: var(--muted); }
+.repeat-value-with-note {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  column-gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  line-height: 1.3;
+}
+.repeat-value-with-note > span { white-space: nowrap; }
+.repeat-cards .card > [title], .repeat-value-with-note > [title], .repeat-statistics strong[title] { cursor: help; text-decoration: underline dotted; text-underline-offset: 3px; }
 
 @media (max-width: 1040px) {
   .repeat-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -934,6 +943,7 @@ footer {
   }
 
   .repeat-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .repeat-cards .repeat-value-with-note > strong { font-size: clamp(16px, 5vw, 24px); }
 
   .row {
     flex-wrap: wrap;
@@ -1338,6 +1348,7 @@ h4 {
 .analysis-target-settings select {
   margin-top: 5px;
 }
+
 
 #bitrate-options label {
   max-width: 240px;

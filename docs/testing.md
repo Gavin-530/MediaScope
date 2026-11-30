@@ -107,6 +107,7 @@ full（默认通用阶段）/core/browser/gpu/native是执行阶段过滤；--mo
 | repeat.admission / repeat | 重复帧输入准入：非法原生帧字节描述符在解码前拒绝，不用巨大媒体假装边界覆盖。 | 受控微型原件和未启动命令记录 |
 | repeat.samples / repeat | 原生样本比较：各布局、角落、padding、组件位深和差异整数依据独立标量判据；摘要碰撞不能替代直接相等。 | 自制原生字节和独立整数oracle |
 | repeat.measurement / repeat | 重复区间、时间、差异与预览：真实视频的重复/变化、VFR/缺失时刻、静止候选、格式中途变化、取消和只读预览均检查；保留原样本和PTS。用真实控制视频核对有效帧率，用锁定的 FFmpeg 官方 FATE 参考核对全片重复帧数和跨段段数。 | 已知逐帧配方、独立指纹/差异、实际FFmpeg证据 |
+| repeat.effective-frame-rate / repeat | 相邻精确与近似有效帧率、原始呈现时长、独立开关、报告往返、旧报告复算和结果区显示。 | ITU 示例、FFmpeg FATE、均差边界和真实浏览器 |
 | repeat.qualification / repeat | 原生指纹与上游资格：NIST摘要及FFmpeg FATE向量进入真实产品链；取消和错误不能变成complete。 | 锁定NIST、FATE及官方输入 |
 | quality.comparison / quality | 原生画质比较和时序准入：恒等/有损、位深/色度/色彩/时间序列、音视频偏移与取消；无法比较必须拒绝。 | 恒等解析值、独立FFmpeg日志和真实损坏 |
 | quality.bitdepth / quality | 显式跨位深比较：未经确认不能转换；所有整数码、两个方向及色度损伤按规定公共域计算。 | 穷举整数映射和手算误差 |

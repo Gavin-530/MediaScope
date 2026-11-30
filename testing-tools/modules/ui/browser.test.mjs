@@ -1,6 +1,6 @@
 import {createBrowserScenario} from '../../helpers/browser-harness.mjs';
 import {workPath} from '../../helpers/workspace.mjs';
-import {readFixture,fixtures} from '../../helpers/fixtures.mjs';
+import {readFixture} from '../../helpers/fixtures.mjs';
 import {before,after} from 'node:test';
 import {projectTest} from '../../helpers/case-test.mjs';
 const test=projectTest(import.meta.url);
@@ -589,19 +589,33 @@ scenario('[repeat-analysis] independent target displays actual runs, original ti
   const {report}=await runTask(page,app,'#enqueue-analyze');assert.equal(report.repeatAnalysis.exact.duplicates,71);assert.equal(report.repeatAnalysis.exact.comparisons,71);
   const host=page.locator('#repeat-result');assert.match(await host.textContent(),/精确重复/);assert.match(await host.textContent(),/N−1/);
   assert.equal(report.repeatAnalysis.effectiveFrameRate.fps,1/3);
+  assert.equal(report.repeatAnalysis.approximateEffectiveFrameRate.noise,0.001);
+  assert.equal(report.repeatAnalysis.approximateEffectiveFrameRate.fps,1/3);
   const rateCard=host.locator('.repeat-cards > #repeat-effective-frame-rate');
   assert.equal(await rateCard.locator('strong').innerText(),'0.33333333 fps');
-  assert.equal(await rateCard.locator('span').last().innerText(),'扣除相邻精确重复');
+  assert.equal(await rateCard.locator('span').count(),1);
   assert.equal(report.repeatAnalysis.nonAdjacentFingerprintRuns,0);
   assert.equal(report.repeatAnalysis.duplicateFingerprintFrames,71);
-  assert.match(await host.locator('#repeat-fingerprint-duplicates').innerText(),/全片同指纹重复 71 帧/);
-  assert.equal(await host.locator('#repeat-non-adjacent').innerText(),'非相邻同指纹复现 0 段');
+  assert.equal(await host.locator('#repeat-full-clip-duplicate-frames strong').innerText(),'71 / 72');
+  assert.equal(await host.locator('#repeat-full-clip-duplicate-frames .repeat-count-percent').innerText(),'98.61%');
+  assert.equal(await host.locator('#repeat-non-adjacent').textContent(),'非相邻同指纹复现 0 段');
   await singleRow(host.locator('.repeat-cards > .card'),4);
   assert.ok((await host.locator('.repeat-cards').boundingBox()).height<85,'important repeat statistics use a compact strip');
-  assert.deepEqual(await host.locator('.repeat-cards > .card > span:first-child').allTextContents(),['分析规模','相邻精确重复','有效帧率','连续重复段']);
-  assert.deepEqual(await host.locator('.repeat-cards > .card > strong').allTextContents(),['72 帧','71 帧','0.33333333 fps','1 段']);
-  assert.match(await host.locator('.repeat-cards > .card').first().innerText(),/^分析规模\s+72 帧$/);
-  assert.match(await host.locator('.repeat-cards > .card').nth(1).innerText(),/占相邻比较 100%/);
+  assert.deepEqual(await host.locator('.repeat-cards > .card > span:first-child').allTextContents(),['原视频平均帧率','有效帧率（相邻精确判重）','有效帧率（相邻近似判重）','全片精确重复帧数（同指纹）/总帧数']);
+  assert.deepEqual(await host.locator('.repeat-cards > .card strong').allTextContents(),['24 fps','0.33333333 fps','0.33333333 fps','71 / 72']);
+  const spacing=await host.locator('.repeat-cards > .card').evaluateAll(cards=>{
+    const center=element=>{const {left,width}=element.getBoundingClientRect();return left+width/2;};
+    const centers=cards.map(center);
+    return {
+      gaps:centers.slice(1).map((x,i)=>x-centers[i]),
+      offsets:cards.flatMap((card,i)=>[...card.children].map(child=>Math.abs(center(child)-centers[i]))),
+    };
+  });
+  assert.ok(Math.max(...spacing.gaps)-Math.min(...spacing.gaps)<1,'card centers are evenly spaced');
+  assert.ok(spacing.offsets.every(offset=>offset<1),'headings, values and notes are centered in their cards');
+  assert.equal(await host.locator('#repeat-approximate-effective-frame-rate span').getAttribute('title'),'静止检测均差阈值 0.001');
+  assert.match(await host.locator('#repeat-analysis-size').textContent(),/^分析规模\s+72 帧$/);
+  assert.match(await host.locator('#repeat-adjacent-count').textContent(),/占相邻比较 100%/);
   await singleRow(page.locator('#repeat-overview .plot-controls > div'),3);
   await host.locator('.repeat-cards').screenshot({path:path.join(dir,'repeat-summary-desktop.png')});
   await page.locator('#repeat-overview .plot-controls').screenshot({path:path.join(dir,'repeat-controls-desktop.png')});
@@ -614,8 +628,8 @@ scenario('[repeat-analysis] independent target displays actual runs, original ti
   await host.locator('#repeat-overview canvas').hover({position:await repeatPosition(page,1)});
   assert.equal(await repeatField(page,'结束（s）').innerText(),'未报告（开放）');
   assert.equal(await repeatField(page,'持续（s）').innerText(),'未知');
-  assert.match(await host.locator('#repeat-constant-summary').innerText(),/原 PTS 证实 ≥2 秒.*1 段/);
-  assert.doesNotMatch(await host.locator('#repeat-summary').innerText(),/比较 71|发现 1 段精确重复/,'summary does not recite the counts already shown in cards');
+  assert.match(await host.locator('#repeat-constant-summary').textContent(),/原 PTS 证实 ≥2 秒.*1 段/);
+  assert.equal(await host.locator('#repeat-constant-summary').isVisible(),false);
   assert.match(await host.locator('#repeat-source').textContent(),/原生格式 .*8-bit/);
   assert.match(await host.locator('#repeat-interpretation').textContent(),/正常静止画面.*不能据此认定录制故障/);
   assert.equal(await host.locator('#repeat-source').isVisible(),false);
@@ -627,7 +641,8 @@ scenario('[repeat-analysis] independent target displays actual runs, original ti
   assert.deepEqual(await host.locator('#repeat-evidence > summary, #repeat-review > summary').allTextContents(),['检测明细与导出','原帧复核']);
   assert.equal(await host.locator('[data-rows="frames"] table').count(),0,'large tables are not populated until requested');
   await evidence.locator(':scope > summary').click();await host.locator('[data-rows="runs"] tbody tr').waitFor();
-  assert.equal(await host.locator('#repeat-timing-status').isVisible(),true);
+  assert.equal(await host.locator('#repeat-timing-status').isVisible(),false);
+  assert.equal(await host.locator('.repeat-statistics').isVisible(),true);
   await host.locator('#repeat-method > summary').click();
   assert.equal(await host.locator('#repeat-source').isVisible(),true);
   assert.equal(await host.locator('#repeat-interpretation').isVisible(),true);
@@ -636,7 +651,7 @@ scenario('[repeat-analysis] independent target displays actual runs, original ti
   const summaries=await host.locator('summary').allTextContents();
   const headings=await evidence.locator('h4').allTextContents();
   assert.ok(headings.includes('连续重复段 · 1 段'));assert.match(await host.locator('#repeat-freeze-details > summary').textContent(),/静止候选 · 1 段/);
-  assert.ok(headings.includes('连续样本不变区间 · 1 段'));assert.equal(report.repeatAnalysis.configurationVersion,2);
+  assert.ok(headings.includes('连续样本不变区间'));assert.equal(report.repeatAnalysis.configurationVersion,2);
   assert.equal(await host.locator('#repeat-differences').isVisible(),true);
   assert.match(await host.locator('#repeat-differences').innerText(),/相邻帧最大样本差分布.*不代表异常等级或视觉差异程度/s);
   await singleRow(host.locator('.repeat-metrics > div'),4);
@@ -655,6 +670,8 @@ scenario('[repeat-analysis] independent target displays actual runs, original ti
   const constantFile=path.join(dir,'constant.csv');await(await constantDownload).saveAs(constantFile);assert.match(await readFile(constantFile,'utf8'),/observedTicks/);
   assert.ok(summaries.every(text=>!text.includes('已完成')&&!text.includes('方法与证据口径')));
   assert.equal(await host.locator('[data-page="runs:1"]').isVisible(),false);
+  await host.locator('#repeat-timing-details > summary').click();
+  assert.equal(await host.locator('#repeat-timing-status').isVisible(),true);
   await host.locator('[data-rows="intervals"] tbody tr').first().waitFor();
   assert.equal(await host.locator('[data-rows="intervals"] tbody tr').count(),report.repeatAnalysis.timeline.intervals.length);
   await host.locator('#repeat-freeze-details > summary').click();
@@ -686,7 +703,7 @@ scenario('[repeat-analysis] independent target displays actual runs, original ti
   const exported=path.join(dir,'repeat-report.json');const portable=await download(page,'#inspect-export',exported);assert.deepEqual(portable.results[0].report.repeatAnalysis,report.repeatAnalysis);
   await importReport(page,exported);assert.match(await page.locator('#repeat-result').textContent(),/精确重复/);
   assert.equal(await rateCard.locator('strong').innerText(),'0.33333333 fps');
-  assert.match(await host.locator('#repeat-fingerprint-duplicates').innerText(),/全片同指纹重复 71 帧/);
+  assert.equal(await host.locator('#repeat-full-clip-duplicate-frames strong').innerText(),'71 / 72');
   assert.equal(await evidence.evaluate(el=>el.open),false,'importing a report also starts with collapsed evidence');
   assert.equal(await host.locator('#repeat-differences').isVisible(),false);
   assert.equal(await host.locator('[data-rows="runs"] tbody tr').count(),0);
@@ -698,9 +715,8 @@ scenario('[repeat-analysis] independent target displays actual runs, original ti
     return {left,top};
   }));
   assert.equal(cardPositions[0].top,cardPositions[1].top);
-  assert.equal(cardPositions[2].top,cardPositions[3].top);
+  assert.ok(cardPositions[1].left>cardPositions[0].left);
   assert.ok(cardPositions[2].top>cardPositions[0].top);
-  assert.equal(cardPositions[2].left,cardPositions[0].left);
   await page.locator('#repeat-overview [data-field="scale"]').selectOption('manual');
   await page.locator('#repeat-overview [data-field="x-scale"]').selectOption('manual');
   const fits=await host.evaluate(el=>{
@@ -712,40 +728,6 @@ scenario('[repeat-analysis] independent target displays actual runs, original ti
   await page.locator('#repeat-overview .plot-controls').screenshot({path:path.join(dir,'repeat-controls-mobile.png')});
   await writeFile(path.join(dir,'report.json'),JSON.stringify(report));
 });
-scenario('[repeat-analysis] official FATE tpad frame and run counts survive display and JSON import',async({page,app,dir})=>{
-  const reference=await fixtures.read('repeat/ffmpeg-n8.1.3/tests/ref/fate/filter-tpad-add');
-  const file=path.join(dir,'fate-tpad.nut');
-  await run(FF,['-v','error','-y','-noauto_conversion_filters','-f','lavfi','-i','testsrc2=d=1:r=2,tpad=start=1:stop=3:color=gray',
-    '-c:v','rawvideo','-threads:v','1','-fps_mode','passthrough',file]);
-  const crc=await run(FF,['-v','error','-i',file,'-bitexact','-c:v','rawvideo','-threads:v','1','-f','framecrc','-']);
-  assert.equal(crc.replace(/\r\n/g,'\n').trim(),reference.toString('utf8').replace(/\r\n/g,'\n').trim());
-  await preview(page,file);
-  for(const selector of ['#frame-analysis','#bitrate-enabled','#complexity'])await page.locator(selector).uncheck();
-  await page.locator('#repeat-enabled').check();
-  const {report}=await runTask(page,app,'#enqueue-analyze'),r=report.repeatAnalysis;
-  assert.equal(r.exact.duplicates,2);
-  assert.equal(r.duplicateFingerprintFrames,3);
-  assert.equal(r.nonAdjacentFingerprintRuns,1);
-  const host=page.locator('#repeat-result');
-  assert.match(await host.locator('.repeat-cards > .card').nth(1).innerText(),/相邻精确重复\s+2 帧/);
-  assert.match(await host.locator('#repeat-fingerprint-duplicates').innerText(),/全片同指纹重复 3 帧/);
-  assert.match(await host.locator('#repeat-non-adjacent').innerText(),/非相邻同指纹复现 1 段/);
-  const exported=path.join(dir,'report.json'),saved=await download(page,'#inspect-export',exported);
-  assert.deepEqual(saved.results[0].report,report);
-  const before=(await app.request('status')).jobs.length;
-  await importReport(page,exported);
-  assert.equal((await app.request('status')).jobs.length,before);
-  assert.match(await host.locator('#repeat-fingerprint-duplicates').innerText(),/全片同指纹重复 3 帧/);
-  assert.match(await host.locator('#repeat-non-adjacent').innerText(),/非相邻同指纹复现 1 段/);
-  const restored=await download(page,'#inspect-export',path.join(dir,'restored.json'));
-  assert.deepEqual(restored.results[0].report,report);
-  await page.setViewportSize({width:390,height:844});
-  assert.equal(await host.evaluate(element=>element.scrollWidth<=element.clientWidth),true);
-  await host.screenshot({path:path.join(dir,'fingerprint-counts-mobile.png')});
-  await writeFile(path.join(dir,'fingerprint-counts.json'),JSON.stringify({outcome:'passed',
-    adjacentFrames:r.exact.duplicates,duplicateFingerprintFrames:r.duplicateFingerprintFrames,
-    recurrenceRuns:r.nonAdjacentFingerprintRuns,jsonRoundTrip:true}));
-});
 scenario('[repeat-analysis] empty and single-frame results explain what was measured without empty tables or success labels',async({page,app,dir})=>{
   await preview(page,media.sitiSource);await page.locator('#frame-analysis').uncheck();await page.locator('#bitrate-enabled').uncheck();await page.locator('#complexity').uncheck();
   await page.locator('#repeat-enabled').check();await enableFreeze(page);
@@ -755,6 +737,8 @@ scenario('[repeat-analysis] empty and single-frame results explain what was meas
   const host=page.locator('#repeat-result');
   await host.locator('#repeat-evidence > summary').click();await host.locator('[data-rows="runs"] p').waitFor();
   assert.match(await host.locator('[data-rows="runs"]').textContent(),/未发现相邻帧/);
+  assert.equal(await host.locator('[data-page-label="runs"]').textContent(),'');
+  assert.equal(await host.locator('[data-csv="runs"]').isVisible(),true);
   assert.equal(await host.locator('[data-rows="runs"] table').count(),0);
   assert.match(await host.locator('#repeat-freeze-details > summary').textContent(),/未检出/);
   assert.equal(await host.locator('#repeat-freeze-track').count(),0,'empty results do not invent a time distribution');
@@ -769,11 +753,13 @@ scenario('[repeat-analysis] empty and single-frame results explain what was meas
   await run(FF,['-v','error','-y','-f','lavfi','-i','color=size=128x96:rate=24','-frames:v','1','-c:v','rawvideo',single]);
   await preview(page,single);const result=await runTask(page,app,'#enqueue-analyze');assert.equal(result.report.repeatAnalysis.frames.length,1);
   assert.equal(result.report.repeatAnalysis.duplicateFingerprintFrames,0);
-  assert.match(await host.locator('#repeat-fingerprint-duplicates').innerText(),/全片同指纹重复 0 帧/);
+  assert.equal(await host.locator('#repeat-full-clip-duplicate-frames strong').innerText(),'0 / 1');
+  assert.equal(await host.locator('#repeat-full-clip-duplicate-frames .repeat-count-percent').innerText(),'0%');
   assert.match(await host.locator('#repeat-summary').innerText(),/仅有一帧，无法比较相邻画面或计算相邻间隔/);
-  assert.match(await host.locator('.repeat-cards > .card').nth(1).innerText(),/比例不可计算/);
+  assert.match(await host.locator('#repeat-adjacent-count').textContent(),/比例不可计算/);
   await host.locator('#repeat-evidence > summary').click();await host.locator('[data-rows="runs"] p').waitFor();
   assert.match(await host.locator('[data-rows="runs"]').textContent(),/仅有一帧/);
+  await host.locator('#repeat-timing-details > summary').click();
   await host.locator('[data-rows="intervals"] p').waitFor();
   assert.match(await host.textContent(),/仅有一帧，无法比较相邻画面或计算相邻间隔/);
   assert.equal(await host.locator('[data-rows="intervals"] table').count(),0);
@@ -782,17 +768,20 @@ scenario('[repeat-analysis] empty and single-frame results explain what was meas
   const statusMessages=await page.evaluate(async original=>{
     const {repeatHTML}=await import('/repeat-view.js');
     const cases=[
-      {...original,timeBase:null,effectiveFrameRate:{method:original.effectiveFrameRate.method,fps:null,reason:'invalid-time-base'},constant:{...original.constant,status:'unavailable',unresolvedRuns:1},freeze:{status:'unavailable',reason:'时间证据不足'}},
+      {...original,timeBase:null,effectiveFrameRate:{method:original.effectiveFrameRate.method,fps:null,reason:'invalid-time-base'},
+        approximateEffectiveFrameRate:{...original.approximateEffectiveFrameRate,fps:null,reason:'invalid-time-base'},
+        constant:{...original.constant,status:'unavailable',unresolvedRuns:1},freeze:{status:'unavailable',reason:'时间证据不足'}},
       {...original,timeline:{...original.timeline,status:'partial'},constant:{...original.constant,status:'partial',unresolvedRuns:1},freeze:{status:'failed',reason:'检测进程退出'}},
     ];
     return cases.map(value=>{
       const doc=new DOMParser().parseFromString(repeatHTML(value),'text/html');
       const rate=doc.querySelector('#repeat-effective-frame-rate');
-      return {summary:doc.querySelector('#repeat-summary').textContent,constant:doc.querySelector('#repeat-constant-summary').textContent,freeze:doc.querySelector('#repeat-freeze').textContent,rate:rate.querySelector('strong').textContent,rateNote:rate.lastElementChild.textContent};
+      return {summary:doc.querySelector('#repeat-summary').textContent,constant:doc.querySelector('#repeat-constant-summary').textContent,freeze:doc.querySelector('#repeat-freeze').textContent,rate:rate.querySelector('strong').textContent,rateNote:rate.lastElementChild.textContent,originalRate:doc.querySelector('#repeat-original-frame-rate strong').textContent};
     });
   },report.repeatAnalysis);
   assert.match(statusMessages[0].summary,/缺少有效时间基.*1 段重复的持续时间未能核定/);
   assert.equal(statusMessages[0].rate,'无法计算');
+  assert.equal(statusMessages[0].originalRate,'无法计算');
   assert.equal(statusMessages[0].rateNote,'缺少有效时间基');
   assert.match(statusMessages[1].summary,/时间戳有缺失或非递增.*持续时间未能核定/);
   assert.match(statusMessages[0].freeze,/无法判断.*时间证据不足/);
@@ -907,12 +896,12 @@ scenario('[repeat-analysis] default analysis exposes one evidence panel and omit
   await writeFile(path.join(dir,'repeat-default-layout.json'),JSON.stringify(layout));
   assert.ok(parseFloat(layout.numberFont)>=23,'primary measured values keep their original visual prominence');
   assert.ok(layout.beforeCanvas<230,'normal metadata and method paragraphs do not push the chart down '+JSON.stringify(layout));
-  const spread=await host.locator('.repeat-cards > .card').evaluateAll(cards=>cards.map(card=>card.getBoundingClientRect().left));
-  const stripWidth=(await host.locator('.repeat-cards').boundingBox()).width;
-  assert.ok(spread.at(-1)-spread[0]>stripWidth*.6,'statistics use the available horizontal space');
+  await singleRow(host.locator('.repeat-cards > .card'),4);
   assert.equal(await host.locator('#repeat-freeze').count(),0);assert.doesNotMatch(await host.textContent(),/静止筛查|持续静止候选|本次未选择/);
-  assert.equal(await host.locator('#repeat-summary').isVisible(),false,'zero duplicates are already explicit in the primary statistic');
-  assert.equal(await host.locator('.repeat-cards > .card').nth(1).locator('strong').textContent(),'0 帧');
+  assert.equal(await host.locator('#repeat-summary').isVisible(),false);
+  assert.equal(await host.locator('.repeat-statistics').isVisible(),false);
+  assert.match(await host.locator('#repeat-adjacent-count').textContent(),/相邻精确重复 0 帧/);
+  assert.equal(await host.locator('#repeat-effective-frame-rate span').count(),1,'zero deductions are available in details without repeating them on the card');
   assert.doesNotMatch(await host.locator('#repeat-summary').innerText(),/比较 11/);
   assert.equal(await host.locator('#repeat-review').evaluate(el=>el.open),false);
   await host.evaluate(el=>scrollTo(0,Math.max(0,scrollY+el.querySelector('h3').getBoundingClientRect().top-360)));
@@ -924,9 +913,9 @@ scenario('[repeat-analysis] default analysis exposes one evidence panel and omit
   await host.screenshot({path:path.join(dir,'repeat-results-default.png')});
   await page.setViewportSize({width:390,height:844});
   assert.equal(await host.locator('#repeat-interpretation').isVisible(),false);
-  assert.match(await host.locator('.repeat-cards > .card').nth(1).locator('span').first().getAttribute('title'),/不能据此认定录制故障/);
+  assert.match(await host.locator('#repeat-adjacent-count strong').getAttribute('title'),/不能据此认定录制故障/);
   assert.equal(await host.locator('#repeat-differences').isVisible(),false);
-  assert.match(await host.locator('#repeat-constant-summary').innerText(),/0 段/,'zero continuous holds remain an explicit measured result');
+  assert.match(await host.locator('#repeat-constant-summary').textContent(),/0 段/,'zero continuous holds remain an explicit measured result');
   assert.equal(await host.evaluate(el=>el.scrollWidth>el.clientWidth),false,'collapsed technical content does not overflow the narrow result');
   await page.locator('#toggle-island').click();
   await host.locator('.repeat-cards').screenshot({path:path.join(dir,'repeat-summary-mobile.png')});
@@ -953,6 +942,7 @@ scenario('[repeat-analysis] one native 16-bit code difference is nonzero and leg
   const {report:exactOnly}=await runTask(page,app,'#enqueue-analyze');
   assert.equal(exactOnly.repeatAnalysis.effectiveFrameRate.fps,4/6);
   assert.equal(Object.hasOwn(exactOnly.repeatAnalysis,'approximateEffectiveFrameRate'),false);
+  assert.deepEqual(await host.locator('.repeat-cards > .card strong').allTextContents(),['1 fps','0.66666667 fps','未保存','3 / 6']);
 
   await approximateToggle.check();
   await exactToggle.uncheck();
@@ -961,17 +951,24 @@ scenario('[repeat-analysis] one native 16-bit code difference is nonzero and leg
   assert.equal(r.approximateEffectiveFrameRate.fps,1/6);
   assert.equal(Object.hasOwn(r,'effectiveFrameRate'),false);
   assert.equal(r.exact.duplicates,2);assert.deepEqual(r.differenceSummary.counts,{equal:2,'one-code':1,'two-codes':1,larger:1});
+  assert.equal(r.duplicateFingerprintFrames,3);
+  assert.equal(r.nonAdjacentFingerprintRuns,1);
+  assert.deepEqual(await host.locator('.repeat-cards > .card strong').allTextContents(),['1 fps','未保存','0.16666667 fps','3 / 6']);
+  assert.match(await host.locator('#repeat-non-adjacent').textContent(),/非相邻同指纹复现 1 段/);
+  const exported=path.join(dir,'current-report.json');
+  assert.deepEqual((await download(page,'#inspect-export',exported)).results[0].report,report);
+  const jobsBeforeImport=(await app.request('status')).jobs.length;
+  await importReport(page,exported);
+  assert.deepEqual(await host.locator('.repeat-cards > .card strong').allTextContents(),['1 fps','未保存','0.16666667 fps','3 / 6']);
+  assert.equal((await app.request('status')).jobs.length,jobsBeforeImport);
+  assert.equal(await host.locator('#repeat-approximate-effective-frame-rate span').getAttribute('title'),'静止检测均差阈值 0.001');
+  assert.match(await host.locator('#repeat-approximate-count').textContent(),/相邻近似判重扣除 5 帧 · 静止检测均差阈值 0\.001/);
   assert.equal(await host.locator('#repeat-evidence').evaluate(el=>el.open),false);
   assert.equal(await host.locator('#repeat-differences').isVisible(),false);
   assert.deepEqual(await host.locator('#repeat-differences dt').allTextContents(),['逐值相等','最大差 1 码值','最大差 2 码值','最大差超过 2 码值']);
   assert.deepEqual(await host.locator('#repeat-differences dd').allTextContents(),['2 次','1 次','1 次','1 次']);
-  await host.screenshot({path:path.join(dir,'repeat-measurements-collapsed.png')});
   await host.locator('#repeat-evidence > summary').click();await host.locator('[data-rows="frames"] tbody tr').first().waitFor();
   assert.equal(await host.locator('#repeat-differences').isVisible(),true);
-  assert.deepEqual(await host.locator('#repeat-differences dd').allTextContents(),['2 次','1 次','1 次','1 次']);
-  await host.screenshot({path:path.join(dir,'repeat-measurements-expanded.png')});
-  await host.locator('#repeat-evidence > summary').click();assert.equal(await host.locator('#repeat-differences').isVisible(),false);
-  await host.locator('#repeat-evidence > summary').click();assert.equal(await host.locator('#repeat-differences').isVisible(),true);
   const row=await host.locator('[data-rows="frames"] tbody tr').nth(2).locator('td').allTextContents();
   assert.deepEqual(row.slice(5,9),['否','1','1','1']);
   const older=structuredClone(report);
@@ -984,17 +981,40 @@ scenario('[repeat-analysis] one native 16-bit code difference is nonzero and leg
   await saveImportFixture(olderFile,older);
   await importReport(page,olderFile);
   assert.equal(await host.locator('#repeat-effective-frame-rate strong').innerText(),'0.66666667 fps');
+  const countCard=host.locator('#repeat-full-clip-duplicate-frames');
+  assert.equal(await countCard.locator('strong').innerText(),'3 / 6');
+  assert.equal(await countCard.locator('.repeat-count-percent').innerText(),'50%');
+  assert.equal(await countCard.locator(':scope > span').last().innerText(),'由报告复算');
+  const desktopViewport=page.viewportSize();
+  for(const viewport of [desktopViewport,{width:390,height:844}]){
+    await page.setViewportSize(viewport);
+    const aligned=await countCard.evaluate(card=>{
+      const value=card.querySelector('strong').getBoundingClientRect();
+      const percent=card.querySelector('.repeat-count-percent').getBoundingClientRect();
+      const source=card.lastElementChild.getBoundingClientRect();
+      return percent.left>=value.right&&Math.abs(value.bottom-percent.bottom)<1&&source.top>=percent.bottom&&card.scrollWidth<=card.clientWidth;
+    });
+    assert.equal(aligned,true,'the percentage sits to the right of the value, bottom-aligned above the provenance note');
+  }
+  await page.setViewportSize(desktopViewport);
   assert.equal(await host.locator('#repeat-approximate-effective-frame-rate strong').innerText(),'0.16666667 fps');
-  assert.equal(await host.locator('#repeat-effective-frame-rate strong + span').innerText(),'由报告复算');
-  assert.equal(await host.locator('#repeat-approximate-effective-frame-rate strong + span').innerText(),'由报告复算');
+  for(const id of ['repeat-effective-frame-rate','repeat-approximate-effective-frame-rate']){
+    const note=host.locator(`#${id} strong + span`);
+    assert.equal(await note.isVisible(),true);
+    assert.equal(await note.innerText(),'由报告复算');
+  }
+  assert.equal(await host.getByRole('button',{name:/复算/}).count(),0);
+  assert.match(await host.locator('#repeat-approximate-count').textContent(),/相邻近似判重扣除 5 帧/);
   const olderRestored=await download(page,'#inspect-export',path.join(dir,'older-method-2-restored.json'));
   assert.deepEqual(olderRestored.results[0].report,older);
+  assert.equal((await app.request('status')).jobs.length,jobsBeforeImport);
   const legacy=structuredClone(report);legacy.repeatAnalysis.configurationVersion=1;legacy.repeatAnalysis.algorithm='FFmpeg/rawvideo/framehash/SHA256';
   for(const key of ['differenceConfiguration','differenceSummary','constant','sourceClassification','tools','effectiveFrameRate','approximateEffectiveFrameRate','nonAdjacentFingerprintRuns','duplicateFingerprintFrames'])delete legacy.repeatAnalysis[key];delete legacy.repeatAnalysis.source.contentSha256;
   for(const f of legacy.repeatAnalysis.frames){delete f.equalPrevious;delete f.difference;}
   const saved=path.join(dir,'legacy.json');await saveImportFixture(saved,legacy);await importReport(page,saved);
   assert.match(await host.textContent(),/旧方法版本 1.*未进行逐值确认/);assert.doesNotMatch(await host.textContent(),/相邻帧最大样本差分布/);
-  assert.match(await host.locator('#repeat-effective-frame-rate').innerText(),/该报告未保存此指标/);
+  assert.equal(await host.locator('#repeat-effective-frame-rate strong').innerText(),'未保存');
+  assert.equal(await host.locator('#repeat-approximate-effective-frame-rate strong').innerText(),'未保存');
   assert.equal(await host.locator('#repeat-constant-summary').count(),0,'legacy reports do not invent a measured constant-interval count');
   assert.match(await host.locator('#repeat-summary').innerText(),/旧版指纹比较，未进行逐值确认/);
   assert.equal(await host.locator('#repeat-summary').isVisible(),true,'legacy method limitations must remain visible');
@@ -2149,9 +2169,12 @@ scenario('[portable-repeat] saved generic repeat evidence and optional metadata 
   const saved=page.locator('#inspect-details > .section').filter({has:page.getByRole('heading',{name:'保存的重复帧结果',exact:true})}).locator(':scope > .report-section-body');
   assert.equal(await saved.evaluate(el=>el.open),false);
   await saved.locator(':scope > summary').click();
+  assert.doesNotMatch(await saved.innerText(),/相邻精确重复帧数/);
+  const rateCard=saved.locator('#repeat-effective-frame-rate');
+  assert.equal(await rateCard.locator('span').first().innerText(),'有效帧率（相邻精确判重）');
+  assert.equal(await rateCard.locator('strong').innerText(),'12.5 fps');
+  await saved.getByText('重复计数',{exact:true}).click();
   assert.match(await saved.innerText(),/相邻精确重复帧数/);
-  assert.equal(await saved.locator('#repeat-effective-frame-rate strong').innerText(),'有效帧率');
-  assert.match(await saved.locator('#repeat-effective-frame-rate').innerText(),/12\.5 fps（扣除相邻精确重复）/);
   const restored=await download(page,'#inspect-export',path.join(dir,'saved-repeat-restored.json'));
   assert.deepEqual(restored.results[0].report,report);assert.deepEqual(restored.requires,['frame-digest/1','repeat/2']);
   assert.equal((await app.request('status')).jobs.length,before);

@@ -1335,9 +1335,9 @@ function renderMedia(r,owner) {
   let html = basicInfoHTML(r, {readingNotes: notes.metadata});
   if(r.repeatAnalysis?.fingerprint){
     const repeat=r.repeatAnalysis,exact=repeat.exact;
-    html+=section('保存的重复帧结果',repeat.status==='complete'?metricStrip([
+    html+=section('保存的重复帧结果',repeat.status==='complete'?repeatRateCardsHTML(repeat,r.producer?.applicationVersion)+`<details><summary>重复计数</summary>${metricStrip([
       ['显示帧数',exact.frames],['相邻比较次数',exact.comparisons],['相邻精确重复帧数',exact.duplicates],['连续重复段',exact.runs.length],
-    ])+repeatRateCardsHTML(repeat,r.producer?.applicationVersion)+`<p class="hint">${repeat.configurationVersion===1?'旧方法记录相邻帧 SHA-256 相同，未进行逐值确认。':'方法 2 记录原生样本直接比较及整数差异。'}这些计数可能包含正常静止画面，不代表录制丢帧或编码前画面重用。本页读取保存结果，不重新计算摘要或原始样本。</p>`:`<p class="hint">重复帧测量不可用：${esc(repeat.reason)}</p>`);
+    ])}<p class="hint">${repeat.configurationVersion===1?'旧方法记录相邻帧 SHA-256 相同，未进行逐值确认。':'方法 2 记录原生样本直接比较及整数差异。'}这些计数可能包含正常静止画面，不代表录制丢帧或编码前画面重用。本页读取保存结果，不重新计算摘要或原始样本。</p></details>`:`<p class="hint">重复帧测量不可用：${esc(repeat.reason)}</p>`);
   } else if(r.repeatAnalysis)html+=repeatHTML(r.repeatAnalysis,r.producer?.applicationVersion);
   else if(r.type==='analyze')html+='<p class="hint">本次未计算重复帧与时间诊断。选择该分析目标后重新运行可取得证据。</p>';
   if (r.type === "analyze" || r.frames) {

@@ -17,25 +17,25 @@ const effectiveFrameRateReasons={
   'non-increasing-pts':'原始 PTS 未严格递增',
   'invalid-last-duration':'末帧时长缺失或非正值',
 };
-
-export function effectiveFrameRateHTML(r,{card=false,rate=r.effectiveFrameRate,recomputed=false}={}){
-  let value='未保存',note='该报告未保存此指标';
-  if(rate?.fps===null){
-    value='无法计算';
-    note=effectiveFrameRateReasons[rate.reason];
-  }else if(rate){
-    value=`${rate.fps.toLocaleString('zh-CN',{maximumSignificantDigits:8})} fps`;
-    note=recomputed?'由报告复算':'扣除相邻精确重复';
-  }
-  const timing=rate?.fps>0?' title="全程平均值，按 FFprobe 报告的末帧时长计算"':'';
-  if(card)return `<div class="card" id="repeat-effective-frame-rate"><span>有效帧率</span><strong>${esc(value)}</strong><span${timing}>${esc(note)}</span></div>`;
-  return `<p class="hint" id="repeat-effective-frame-rate"><strong${timing}>有效帧率</strong> ${esc(rate?`${value}（${note}）`:note)}</p>`;
-}
-
 const fpsFormat={maximumSignificantDigits:8};
+
+function originalFrameRateHTML(rate){
+  const value=rate.fps===null?'无法计算':`${rate.fps.toLocaleString('zh-CN',fpsFormat)} fps`;
+  const note=rate.fps===null?`<span>${effectiveFrameRateReasons[rate.reason]}</span>`:'';
+  return `<div class="card" id="repeat-original-frame-rate"><span title="全部显示帧数 ÷ 原始呈现时长，包含重复帧">原视频平均帧率</span><strong>${esc(value)}</strong>${note}</div>`;
+}
 
 function missingRateCardHTML(id,label){
   return `<div class="card repeat-rate-missing" id="${id}"><span>${label}</span><strong>未保存</strong></div>`;
+}
+
+function effectiveFrameRateHTML(rate,recomputed){
+  const label='有效帧率（相邻精确判重）';
+  if(!rate)return missingRateCardHTML('repeat-effective-frame-rate',label);
+
+  const value=rate.fps===null?'无法计算':`${rate.fps.toLocaleString('zh-CN',fpsFormat)} fps`;
+  const note=rate.fps===null?effectiveFrameRateReasons[rate.reason]:recomputed?'由报告复算':'';
+  return `<div class="card" id="repeat-effective-frame-rate"><span title="全程平均值，计入 FFprobe 报告的末帧时长">${label}</span><strong>${esc(value)}</strong>${note?`<span>${esc(note)}</span>`:''}</div>`;
 }
 
 export function approximateEffectiveFrameRateHTML(rate,recomputed=false){
@@ -46,6 +46,22 @@ export function approximateEffectiveFrameRateHTML(rate,recomputed=false){
   const method=`静止检测均差阈值 ${rate.noise}`;
   const note=rate.fps===null?effectiveFrameRateReasons[rate.reason]:recomputed?'由报告复算':'';
   return `<div class="card" id="repeat-approximate-effective-frame-rate"><span title="${esc(method)}">${label}</span><strong>${esc(value)}</strong>${note?`<span>${esc(note)}</span>`:''}</div>`;
+}
+
+function duplicateFingerprintFramesHTML(r){
+  const id='repeat-full-clip-duplicate-frames',label='全片精确重复帧数（同指纹）/总帧数';
+  const total=r.frames.length;
+  let count=r.duplicateFingerprintFrames;
+  const recomputed=count===undefined;
+  if(recomputed){
+    if(r.configurationVersion!==2||r.fingerprint)return missingRateCardHTML(id,label);
+    const fingerprints=new Set();
+    for(const {sha256} of r.frames)fingerprints.add(sha256);
+    count=total-fingerprints.size;
+  }
+  const value=`${count.toLocaleString('zh-CN')} / ${total.toLocaleString('zh-CN')}`;
+  const percent=(count/total).toLocaleString('zh-CN',{style:'percent',maximumFractionDigits:2});
+  return `<div class="card" id="${id}"><span title="按 SHA-256 指纹精确匹配，每种指纹首次出现后，后续同指纹帧各计一次，包含相邻和非相邻重复">${label}</span><div class="repeat-value-with-note"><strong>${value}</strong><span class="repeat-count-percent">${percent}</span></div>${recomputed?'<span>由报告复算</span>':''}</div>`;
 }
 
 function repeatRates(r,producerVersion){
@@ -60,15 +76,18 @@ function repeatRates(r,producerVersion){
   };
 }
 
+function repeatSummaryCardsHTML(r,{original,exact,approximate}){
+  return `<div class="cards repeat-cards">${originalFrameRateHTML(original)}${effectiveFrameRateHTML(exact,!r.effectiveFrameRate)}${approximateEffectiveFrameRateHTML(approximate,!r.approximateEffectiveFrameRate)}${duplicateFingerprintFramesHTML(r)}</div>`;
+}
+
 export function repeatRateCardsHTML(r,producerVersion){
-  const rates=repeatRates(r,producerVersion);
-  return effectiveFrameRateHTML(r,{rate:rates.exact,recomputed:!r.effectiveFrameRate})+approximateEffectiveFrameRateHTML(rates.approximate,!r.approximateEffectiveFrameRate);
+  return repeatSummaryCardsHTML(r,repeatRates(r,producerVersion));
 }
 
 export function repeatHTML(r,producerVersion){
   if(r.status!=='complete')return `<section class="section" id="repeat-result" data-analysis-target="repeat"><h3>重复帧与时间诊断</h3><p class="notice">不支持：${esc(r.reason)}</p></section>`;
   const x=r.exact,t=r.timeline,f=r.freeze;
-  const rates=repeatRates(r,producerVersion);
+  const rates=repeatRates(r,producerVersion),approximate=rates.approximate;
   const timing=t.status!=='complete'?states[t.status]:r.frames.length<2?'仅 1 帧，无相邻间隔':`${t.intervals.length} 种间隔`;
   const timingNote=!r.timeBase?'缺少有效时间基，无法换算秒数或核对帧率网格。':t.missingPts===r.frames.length?'所有帧均缺少原始时间戳，无法计算相邻间隔。':r.frames.length<2?'':t.status==='partial'?'原始时间戳有缺失或非递增，不能据此确认完整时间轴。':'原始时间戳完整且严格递增。';
   const exactNote=x.comparisons?'':'仅有一帧，无法比较相邻画面或计算相邻间隔。';
@@ -77,33 +96,31 @@ export function repeatHTML(r,producerVersion){
   const summary=[exactNote,normalTiming?'':timingNote,constantNote,r.configurationVersion===2?'':'旧版指纹比较，未进行逐值确认。'].filter(Boolean).join(' ');
   const interpretation='正常静止画面也可能产生精确重复，不能据此认定录制故障。';
   const adjacentLabel=r.configurationVersion===2?'相邻精确重复':'相邻指纹相同';
-  const card=(label,value,note,{title,noteId}={})=>`<div class="card"><span${title?` title="${esc(title)}"`:''}>${esc(label)}</span><strong>${esc(value)}</strong>${note===null?'':`<span${noteId?` id="${noteId}"`:''}>${esc(note)}</span>`}</div>`;
-  const cards=[
-    card('分析规模',`${x.frames.toLocaleString('zh-CN')} 帧`,null),
-    card(adjacentLabel,`${x.duplicates.toLocaleString('zh-CN')} 帧`,x.ratio===null?'比例不可计算':`占相邻比较 ${(x.ratio*100).toLocaleString('zh-CN',{maximumFractionDigits:4})}%`,{title:interpretation}),
-    effectiveFrameRateHTML(r,{card:true,rate:rates.exact,recomputed:!r.effectiveFrameRate}),
-    card('连续重复段',`${x.runs.length.toLocaleString('zh-CN')} 段`,r.configurationVersion===2?`原 PTS 证实 ≥2 秒：${r.constant.segments.length.toLocaleString('zh-CN')} 段${r.constant.status==='complete'?'':` · ${states[r.constant.status]}`}`:null,{noteId:'repeat-constant-summary'}),
-  ];
+  const exactRatio=x.ratio===null?'比例不可计算':`占相邻比较 ${(x.ratio*100).toLocaleString('zh-CN',{maximumFractionDigits:4})}%`;
+  const timingIssues=[t.missingPts?`缺失 PTS ${t.missingPts} 帧`:'',t.missingIntervals?`间隔不可计算 ${t.missingIntervals} 次`:'',t.nonIncreasing?`非递增 ${t.nonIncreasing} 次`:''].filter(Boolean);
   return `<section class="section" id="repeat-result" data-analysis-target="repeat"><h3>重复帧与时间诊断</h3>
-    <div class="cards repeat-cards">${cards.join('')}</div>
-    <div class="cards repeat-cards">${approximateEffectiveFrameRateHTML(rates.approximate,!r.approximateEffectiveFrameRate)}</div>
-    ${r.configurationVersion===2?`<div class="repeat-statistics">
-    <p class="hint" id="repeat-fingerprint-duplicates"><strong>全片同指纹重复</strong> ${r.duplicateFingerprintFrames===undefined?'该报告未保存此指标':`${r.duplicateFingerprintFrames.toLocaleString('zh-CN')} 帧`}</p>
-    <p class="hint" id="repeat-non-adjacent"><strong>非相邻同指纹复现</strong> ${r.nonAdjacentFingerprintRuns===undefined?'该报告未保存此指标':`${r.nonAdjacentFingerprintRuns.toLocaleString('zh-CN')} 段`}</p>
-    </div>`:''}
+    ${repeatSummaryCardsHTML(r,rates)}
     <p class="notice" id="repeat-summary">${summary}</p>
-    <div class="repeat-overview-heading"><h4>${adjacentLabel}分布</h4><span class="hint" id="repeat-overview-note"></span>${f.status==='complete'&&f.segments.length?`<span class="repeat-region-key">静止候选 ${f.segments.length} 段</span>`:''}</div><div id="repeat-overview"></div>
+    <div class="repeat-overview-heading"><h4>${adjacentLabel}分布</h4><span class="hint" id="repeat-overview-note"></span>${f.status==='complete'&&f.segments.length?'<span class="repeat-region-key">静止候选</span>':''}</div><div id="repeat-overview"></div>
     ${f.status==='not-requested'?'':`<div id="repeat-freeze">${f.status==='complete'?`<details id="repeat-freeze-details"><summary>静止候选 · ${f.segments.length?`${f.segments.length} 段`:'未检出'} · 明细与 CSV</summary><p class="hint">画面变化低于阈值 ${f.noise} 且持续至少 ${f.durationSeconds} s 时记为候选，需结合画面复核，不作为精确相等判据。阴影仅标记候选位置，不计入精确重复次数。原始时间戳完整且严格递增时，图表按原始时间展示相邻比较区间；否则按帧序号展示。时间保留检测器输出的精度；定位的是检测事件帧，并非区间起点帧。斜纹表示结束未报告，不据末帧时间补算结束或时长。</p>${pager('segments','静止区间')}<details><summary>检测事件明细与 CSV</summary>${pager('freeze','静止事件')}</details></details>`:`<p class="notice">持续静止候选 · ${states[f.status]}：${esc(f.reason)}</p>`}</div>`}
     <details id="repeat-evidence"><summary>检测明细与导出</summary>
+    <div class="repeat-statistics">
+      <p class="hint" id="repeat-analysis-size"><strong>分析规模</strong> ${x.frames.toLocaleString('zh-CN')} 帧</p>
+      <p class="hint" id="repeat-adjacent-count"><strong title="${esc(interpretation)}">${esc(adjacentLabel)}</strong> ${x.duplicates.toLocaleString('zh-CN')} 帧 · ${exactRatio}</p>
+      ${approximate?`<p class="hint" id="repeat-approximate-count"><strong>相邻近似判重扣除</strong> ${approximate.duplicateFrames.toLocaleString('zh-CN')} 帧 · 静止检测均差阈值 ${esc(approximate.noise)}</p>`:''}
+      ${r.configurationVersion===2?`
+      <p class="hint" id="repeat-non-adjacent"><strong>非相邻同指纹复现</strong> ${r.nonAdjacentFingerprintRuns===undefined?'该报告未保存此指标':`${r.nonAdjacentFingerprintRuns.toLocaleString('zh-CN')} 段`}</p>`:''}
+    </div>
     <details id="repeat-method"><summary>方法与判读依据</summary><p id="repeat-source">原生格式 <strong>${esc(r.source.pixelFormat)}</strong> · <strong>${r.sampleFormat.depth}-bit</strong>${r.sampleFormat.alpha?' · 包含 Alpha':''}</p><p>${r.configurationVersion===2?'相邻精确重复直接核对全部有效样本逐值相等。全片帧数和跨段段数按 SHA-256 匹配统计，每个指纹保留首次出现，后续同指纹帧各计一次。':'旧方法版本 1：相邻帧有效样本的 SHA-256 相同，未进行逐值确认。'}共 ${x.comparisons.toLocaleString('zh-CN')} 次相邻比较（N 帧比较 N−1 次）。该比例不代表录制丢帧率、真实采集帧率或全片唯一画面比例。色彩解释标签不属于样本相等判据。</p><p id="repeat-interpretation">${interpretation}</p><p id="repeat-overview-method"></p><p>编码前是否复用同一画面无法据此判定。</p></details>
     ${r.configurationVersion===2?`<div id="repeat-differences"><h4>相邻帧最大样本差分布</h4><dl class="repeat-metrics">${Object.entries(r.differenceSummary.counts).map(([k,v])=>`<div><dt>${bandNames[k]}</dt><dd>${v.toLocaleString('zh-CN')} 次</dd></div>`).join('')}</dl><p class="hint">按每对相邻帧的最大样本码值差分档，不代表异常等级或视觉差异程度；非零差异不计作精确重复。</p></div>`:''}
-    <h4>连续重复段 · ${r.frames.length<2?'无相邻帧可比较':x.runs.length?`${x.runs.length} 段`:'未发现'}</h4><p class="hint">相邻两帧或更多帧${r.configurationVersion===2?'的全部有效样本逐值相等':'的有效样本指纹相同'}，记为一段；帧序号从 0 计。</p>${pager('runs','重复段')}
-    ${r.configurationVersion===2?`<h4>连续样本不变区间 · ${r.constant.segments.length} 段</h4><p class="hint">至少 2 秒由已观察的原 PTS 跨度证实；末帧 duration 不能单独把不足 2 秒的观测补成合格区间。与低变化候选可重叠，不相加。</p>${pager('constant','样本不变区间')}`:''}
-    <h4>原始时间戳（PTS）与帧间隔 · ${timing}</h4>${normalTiming?`<p class="hint" id="repeat-timing-status">${timingNote}</p>`:''}<p>时间基 ${esc(r.timeBase)}；缺失 PTS ${t.missingPts} 帧；间隔不可计算 ${t.missingIntervals} 次；非递增 ${t.nonIncreasing} 次。</p>
-      <p class="hint">网格只核对轨道声明的候选帧率，允许一个源时间刻度的量化误差。相容不证明 CFR 采集，间隔变化也不单独证明 VFR 来源。</p>
+    <h4>连续重复段${x.runs.length?` · ${x.runs.length.toLocaleString('zh-CN')} 段`:''}</h4>${pager('runs','重复段')}
+    ${r.configurationVersion===2?`<h4>连续样本不变区间</h4><p class="hint" id="repeat-constant-summary" title="至少 2 秒由已观察到的原 PTS 跨度证实。区间可与静止候选重叠。">原 PTS 证实 ≥2 秒：${r.constant.segments.length.toLocaleString('zh-CN')} 段${r.constant.status==='complete'?'':` · ${states[r.constant.status]}`}</p>${pager('constant','样本不变区间')}`:''}
+    <details id="repeat-timing-details"><summary>原始时间戳（PTS）与帧间隔 · ${timing}</summary>
+      ${normalTiming?`<p class="hint" id="repeat-timing-status">${timingNote}</p>`:''}<p class="hint">时间基 ${esc(r.timeBase)}${timingIssues.length?` · ${timingIssues.join(' · ')}`:''}</p>
+      <p class="hint">下表核对 FFprobe 的候选帧率，允许一个源时间刻度的偏差。</p>
       ${t.grids.length?table(['候选帧率','网格核对','最大偏离（精确秒数）'],t.grids.map(g=>`<tr>${cells([g.rate,states[g.status],g.maxError?`${g.maxError.numerator}/${g.maxError.denominator}`:'未知'])}</tr>`)):'<p>轨道未声明有效的候选帧率，未进行网格核对。</p>'}
       ${pager('intervals','PTS 间隔')}<h4>最长呈现间隔（最多 20 项）</h4><p class="hint">按正的源帧 PTS 间隔排序，可定位 VFR 长保持；不设故障阈值，也不把单帧长保持增加为重复记录。</p>
-      ${t.longestIntervals.length?table(['本帧','下一帧','间隔','复核'],t.longestIntervals.map(v=>`<tr>${cells([v.frame,v.nextFrame,seconds(v.ticks,r.timeBase)])}<td><button class="secondary" data-frame="${v.frame}">定位</button></td></tr>`)):'<p>没有可排序的正向帧间隔。</p>'}
+      ${t.longestIntervals.length?table(['本帧','下一帧','间隔','复核'],t.longestIntervals.map(v=>`<tr>${cells([v.frame,v.nextFrame,seconds(v.ticks,r.timeBase)])}<td><button class="secondary" data-frame="${v.frame}">定位</button></td></tr>`)):'<p>没有可排序的正向帧间隔。</p>'}</details>
     <h4>逐帧证据与 CSV · ${r.frames.length} 帧</h4><p class="hint">用于核查具体帧的原始时间戳、与前帧是否相等及样本指纹；CSV 导出全部帧，表格分页显示。</p>${pager('frames','帧证据')}
     <p id="repeat-export-status" role="status"></p></details>
     <details id="repeat-review"><summary>原帧复核</summary><div class="row"><label>显示帧序号（从 0 计）<input id="repeat-frame" type="number" min="0" max="${r.frames.length-1}" value="${Math.min(1,r.frames.length-1)}"></label><button class="secondary" id="repeat-preview">复核本帧与前帧</button><button class="secondary hidden" id="repeat-preview-cancel">取消复核</button></div>
@@ -133,14 +150,16 @@ export function initRepeat(container,report,{api,download,draw}){
   };
   const paint=name=>{
     const pages=Math.max(1,Math.ceil(data[name].length/pageSize));page[name]=Math.max(0,Math.min(pages-1,page[name]));
-    find(`[data-page-label="${name}"]`).textContent=pages>1?`${page[name]+1} / ${pages} 页 · ${data[name].length} 项`:`${data[name].length} 项`;
-    find(`[data-rows="${name}"]`).innerHTML=data[name].length?table(heads[name],data[name].slice(page[name]*pageSize,(page[name]+1)*pageSize).map(v=>row(name,v))):`<p>${esc(name==='constant'?'没有由原 PTS 跨度证实达到 2 秒的连续样本不变区间。':empty[name])}</p>`;
+    find(`[data-page-label="${name}"]`).textContent=pages>1?`${page[name]+1} / ${pages} 页 · ${data[name].length} 项`:'';
+    find(`[data-rows="${name}"]`).innerHTML=data[name].length?table(heads[name],data[name].slice(page[name]*pageSize,(page[name]+1)*pageSize).map(v=>row(name,v))):empty[name]?`<p class="hint">${esc(empty[name])}</p>`:'';
     for(const delta of [-1,1])find(`[data-page="${name}:${delta}"]`).hidden=pages===1;
     find(`[data-page="${name}:-1"]`).disabled=page[name]===0;find(`[data-page="${name}:1"]`).disabled=page[name]===pages-1;
   };
   // Populate the shared evidence panel on demand, with at most one page per table.
   const evidence=find('#repeat-evidence');
-  evidence.addEventListener('toggle',()=>{if(evidence.open)for(const name of ['runs','constant','frames','intervals'])if(find(`[data-rows="${name}"]`))paint(name);});
+  evidence.addEventListener('toggle',()=>{if(evidence.open)for(const name of ['runs','constant','frames'])if(find(`[data-rows="${name}"]`))paint(name);});
+  const timingDetails=find('#repeat-timing-details');
+  timingDetails.addEventListener('toggle',()=>{if(timingDetails.open)paint('intervals');});
   find('#repeat-freeze-details')?.addEventListener('toggle',()=>{if(find('#repeat-freeze-details').open)paint('segments');});
   if(find('[data-rows="freeze"]'))find('[data-rows="freeze"]').closest('details').addEventListener('toggle',()=>{if(find('[data-rows="freeze"]').closest('details').open)paint('freeze');});
   const csv=name=>{
