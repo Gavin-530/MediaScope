@@ -12,6 +12,7 @@ import {makeMedia} from '../../helpers/real-media.mjs';
 import {waitForJob} from '../../helpers/server.mjs';
 import {parsePortable,makePortable,reportFromPortable,portableFilename} from '../../../public/portable.js';
 import {repeatReportFixture} from '../repeat/tools/repeat-report-fixture.mjs';
+import {repeatExactSummary,repeatTimeline} from '../../../public/repeat-model.js';
 import {requireFeature,supportedThemeModes} from '../../helpers/feature-policy.mjs';
 import {propertyValue} from '../../../public/properties.js';
 import {probe,FF,run} from '../../helpers/subject.mjs';
@@ -943,6 +944,7 @@ scenario('[repeat-analysis] one native 16-bit code difference is nonzero and leg
   assert.equal(exactOnly.repeatAnalysis.effectiveFrameRate.fps,4/6);
   assert.equal(Object.hasOwn(exactOnly.repeatAnalysis,'approximateEffectiveFrameRate'),false);
   assert.deepEqual(await host.locator('.repeat-cards > .card strong').allTextContents(),['1 fps','0.66666667 fps','未保存','3 / 6']);
+  assert.equal(await host.locator('#repeat-original-cadence').innerText(),'CFR');
 
   await approximateToggle.check();
   await exactToggle.uncheck();
@@ -981,6 +983,7 @@ scenario('[repeat-analysis] one native 16-bit code difference is nonzero and leg
   await saveImportFixture(olderFile,older);
   await importReport(page,olderFile);
   assert.equal(await host.locator('#repeat-effective-frame-rate strong').innerText(),'0.66666667 fps');
+  assert.equal(await host.locator('#repeat-original-cadence').innerText(),'CFR');
   const countCard=host.locator('#repeat-full-clip-duplicate-frames');
   assert.equal(await countCard.locator('strong').innerText(),'3 / 6');
   assert.equal(await countCard.locator('.repeat-count-percent').innerText(),'50%');
@@ -995,6 +998,12 @@ scenario('[repeat-analysis] one native 16-bit code difference is nonzero and leg
       return percent.left>=value.right&&Math.abs(value.bottom-percent.bottom)<1&&source.top>=percent.bottom&&card.scrollWidth<=card.clientWidth;
     });
     assert.equal(aligned,true,'the percentage sits to the right of the value, bottom-aligned above the provenance note');
+    const cadenceAligned=await host.locator('#repeat-original-frame-rate').evaluate(card=>{
+      const value=card.querySelector('strong').getBoundingClientRect();
+      const cadence=card.querySelector('#repeat-original-cadence').getBoundingClientRect();
+      return cadence.left>=value.right&&Math.abs(value.bottom-cadence.bottom)<1&&card.scrollWidth<=card.clientWidth;
+    });
+    assert.equal(cadenceAligned,true,'the original timing label is bottom-aligned at the right of the average frame rate');
   }
   await page.setViewportSize(desktopViewport);
   assert.equal(await host.locator('#repeat-approximate-effective-frame-rate strong').innerText(),'0.16666667 fps');
@@ -1010,8 +1019,21 @@ scenario('[repeat-analysis] one native 16-bit code difference is nonzero and leg
   assert.equal((await app.request('status')).jobs.length,jobsBeforeImport);
   const legacy=structuredClone(report);legacy.repeatAnalysis.configurationVersion=1;legacy.repeatAnalysis.algorithm='FFmpeg/rawvideo/framehash/SHA256';
   for(const key of ['differenceConfiguration','differenceSummary','constant','sourceClassification','tools','effectiveFrameRate','approximateEffectiveFrameRate','nonAdjacentFingerprintRuns','duplicateFingerprintFrames'])delete legacy.repeatAnalysis[key];delete legacy.repeatAnalysis.source.contentSha256;
-  for(const f of legacy.repeatAnalysis.frames){delete f.equalPrevious;delete f.difference;}
+  // A legacy report can carry estimated stream rates that disagree with its saved PTS.
+  // These frame starts fit a 7.5-tick period at the exact rounding boundary.
+  const legacyRepeat=legacy.repeatAnalysis,quantizedBoundaries=[1,8,16,24,31,38,46];
+  const legacyStream=legacy.raw.streams.find(stream=>stream.index===legacy.stream);
+  legacyStream.time_base=legacyRepeat.timeBase='1/1000';
+  for(const [i,f] of legacyRepeat.frames.entries()){
+    delete f.equalPrevious;delete f.difference;
+    f.pts=f.bestEffortPts=String(quantizedBoundaries[i]);
+    f.duration=String(quantizedBoundaries[i+1]-quantizedBoundaries[i]);
+  }
+  legacyRepeat.exact=repeatExactSummary(legacyRepeat.frames);
+  legacyRepeat.timeline=repeatTimeline(legacyRepeat.frames,legacyRepeat.timeBase,legacyRepeat.gridRates);
+  assert.ok(legacyRepeat.timeline.grids.length&&legacyRepeat.timeline.grids.every(grid=>grid.status==='incompatible'));
   const saved=path.join(dir,'legacy.json');await saveImportFixture(saved,legacy);await importReport(page,saved);
+  assert.equal(await host.locator('#repeat-original-cadence').innerText(),'与 CFR 相容');
   assert.match(await host.textContent(),/旧方法版本 1.*未进行逐值确认/);assert.doesNotMatch(await host.textContent(),/相邻帧最大样本差分布/);
   assert.equal(await host.locator('#repeat-effective-frame-rate strong').innerText(),'未保存');
   assert.equal(await host.locator('#repeat-approximate-effective-frame-rate strong').innerText(),'未保存');

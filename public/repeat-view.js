@@ -1,4 +1,4 @@
-import {repeatSeconds,measureOriginalFrameRate,measureEffectiveFrameRate,measureApproximateEffectiveFrameRate} from './repeat-model.js';
+import {repeatSeconds,measureOriginalFrameRate,classifyRepeatCadence,measureEffectiveFrameRate,measureApproximateEffectiveFrameRate} from './repeat-model.js';
 import {repeatCsvParts} from './repeat-csv.js';
 import {differenceDisplay} from './repeat-difference.js';
 
@@ -19,10 +19,18 @@ const effectiveFrameRateReasons={
 };
 const fpsFormat={maximumSignificantDigits:8};
 
-function originalFrameRateHTML(rate){
+const cadenceLabels={
+  cfr:{label:'CFR',hint:'所有相邻帧的呈现间隔相同'},
+  'cfr-compatible':{label:'与 CFR 相容',hint:'各帧 PTS 与同一固定周期下对应的位置相差最多半个源时间刻度'},
+  vfr:{label:'VFR',hint:'按完整的帧呈现时间判定。允许每帧半个源时间刻度的误差，整段仍无法符合一个连续的固定周期'},
+  undetermined:{label:'无法判定',hint:'需要有效时间基、至少三帧，以及完整且严格递增的原始 PTS'}
+};
+
+function originalFrameRateHTML(rate,frames,timeline){
   const value=rate.fps===null?'无法计算':`${rate.fps.toLocaleString('zh-CN',fpsFormat)} fps`;
   const note=rate.fps===null?`<span>${effectiveFrameRateReasons[rate.reason]}</span>`:'';
-  return `<div class="card" id="repeat-original-frame-rate"><span title="全部显示帧数 ÷ 原始呈现时长，包含重复帧">原视频平均帧率</span><strong>${esc(value)}</strong>${note}</div>`;
+  const {label,hint}=cadenceLabels[classifyRepeatCadence(frames,timeline)];
+  return `<div class="card" id="repeat-original-frame-rate"><span title="全部显示帧数 ÷ 原始呈现时长，包含重复帧">原视频平均帧率</span><div class="repeat-value-with-note"><strong>${esc(value)}</strong><span id="repeat-original-cadence" title="${esc(hint)}">${label}</span></div>${note}</div>`;
 }
 
 function missingRateCardHTML(id,label){
@@ -77,7 +85,7 @@ function repeatRates(r,producerVersion){
 }
 
 function repeatSummaryCardsHTML(r,{original,exact,approximate}){
-  return `<div class="cards repeat-cards">${originalFrameRateHTML(original)}${effectiveFrameRateHTML(exact,!r.effectiveFrameRate)}${approximateEffectiveFrameRateHTML(approximate,!r.approximateEffectiveFrameRate)}${duplicateFingerprintFramesHTML(r)}</div>`;
+  return `<div class="cards repeat-cards">${originalFrameRateHTML(original,r.frames,r.timeline)}${effectiveFrameRateHTML(exact,!r.effectiveFrameRate)}${approximateEffectiveFrameRateHTML(approximate,!r.approximateEffectiveFrameRate)}${duplicateFingerprintFramesHTML(r)}</div>`;
 }
 
 export function repeatRateCardsHTML(r,producerVersion){
@@ -117,7 +125,7 @@ export function repeatHTML(r,producerVersion){
     ${r.configurationVersion===2?`<h4>连续样本不变区间</h4><p class="hint" id="repeat-constant-summary" title="至少 2 秒由已观察到的原 PTS 跨度证实。区间可与静止候选重叠。">原 PTS 证实 ≥2 秒：${r.constant.segments.length.toLocaleString('zh-CN')} 段${r.constant.status==='complete'?'':` · ${states[r.constant.status]}`}</p>${pager('constant','样本不变区间')}`:''}
     <details id="repeat-timing-details"><summary>原始时间戳（PTS）与帧间隔 · ${timing}</summary>
       ${normalTiming?`<p class="hint" id="repeat-timing-status">${timingNote}</p>`:''}<p class="hint">时间基 ${esc(r.timeBase)}${timingIssues.length?` · ${timingIssues.join(' · ')}`:''}</p>
-      <p class="hint">下表核对 FFprobe 的候选帧率，允许一个源时间刻度的偏差。</p>
+      <p class="hint">下表核对 FFprobe 的候选帧率，允许一个源时间刻度的偏差。平均帧率旁的标签根据全段原始 PTS 判定。</p>
       ${t.grids.length?table(['候选帧率','网格核对','最大偏离（精确秒数）'],t.grids.map(g=>`<tr>${cells([g.rate,states[g.status],g.maxError?`${g.maxError.numerator}/${g.maxError.denominator}`:'未知'])}</tr>`)):'<p>轨道未声明有效的候选帧率，未进行网格核对。</p>'}
       ${pager('intervals','PTS 间隔')}<h4>最长呈现间隔（最多 20 项）</h4><p class="hint">按正的源帧 PTS 间隔排序，可定位 VFR 长保持；不设故障阈值，也不把单帧长保持增加为重复记录。</p>
       ${t.longestIntervals.length?table(['本帧','下一帧','间隔','复核'],t.longestIntervals.map(v=>`<tr>${cells([v.frame,v.nextFrame,seconds(v.ticks,r.timeBase)])}<td><button class="secondary" data-frame="${v.frame}">定位</button></td></tr>`)):'<p>没有可排序的正向帧间隔。</p>'}</details>

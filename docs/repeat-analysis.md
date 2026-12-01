@@ -40,7 +40,11 @@ ITU-R BT.1908-0 图 15 的处理后序列为 `A A C C E E G G`。按图中的编
 
 分别保存FFprobe逐帧pts、best_effort_timestamp、整数duration及原time_base。本文的“原始PTS”指FFprobe报告的源帧pts，包含工具的解复用/解码解释，不声称直接解析了容器裸字节。原生字节、原帧预览和持续静止检测的内部输出沿用滤镜时间基，避免不同的源时间戳在较粗的输出刻度上合并。framehash输出的时间基、PTS和duration另存，它们可能由编码/复用过程生成，不能冒充源帧PTS。源帧PTS缺失仍可比较有序样本，时间结论则部分或不可用，程序不回退DTS、不用平均fps补造。
 
-帧间隔在整数tick域统计。候选帧率仅取有效的轨道r_frame_rate/avg_frame_rate，不根据画面重复数量寻找一个想要的帧率。对原PTS完整、严格递增且时间基小于候选帧周期的数据，核对每帧`abs((pts_i−pts_0)*time_base−i/f) <= time_base`，采用BigInt有理数比较。一个源刻度覆盖两次独立量化相减的误差。报告称“与候选网格相容”，不认证CFR采集；29.97fps的33/34ms量化交替不直接判为VFR。
+帧间隔在整数刻度上统计。明细中的候选网格表用轨道的 `r_frame_rate` 和 `avg_frame_rate` 辅助核对。对原 PTS 完整、严格递增且时间基小于候选帧周期的数据，用整数有理数计算核对每帧 `abs((pts_i−pts_0)*time_base−i/f) <= time_base`。差值涉及两个时间戳，一个源刻度覆盖两次各半刻度量化的误差。
+
+原视频平均帧率旁显示所选视频轨的呈现时序。至少需要三帧、有效源时间基，以及完整且严格递增的原始 PTS，缺少任一条件时显示「无法判定」。相邻间隔完全一致时显示「CFR」。其余情况以源时间刻度为单位，检验是否存在共同起点 `a` 和正周期 `T`，使每帧满足 `|PTS[i] − (a + i×T)| ≤ 1/2`。用精确整数与有理数比较所有帧对给出的周期上下界。存在这样的周期时显示「与 CFR 相容」，否则显示「VFR」。半刻度是本项目的最近刻度量化模型。这项判定不依赖 FFprobe 候选帧率、重复画面或末帧时长，描述的是文件时序。固定周期依据 [Apple QuickTime 等时长示例](https://developer.apple.com/documentation/quicktime-file-format/creating_video_tracks_at_30_frames_per_second)及 [AV1 §E.4.7](https://aomediacodec.github.io/av1-spec/av1-spec.pdf#page=673)。
+
+即使只有一个间隔，只要使全段无法符合共同周期就显示「VFR」。标签依据文件中读出的呈现时间，采集方式及长间隔成因需要独立证据。导入报告时，界面从保存的同一组时间证据计算标签，导出沿用原报告字段。
 
 连续段由首帧原PTS开始，到下一张不同帧的原PTS结束；若延伸到文件尾，只使用FFprobe报告的有效末帧duration，并明确标记last-ffprobe-duration。该字段可能经过工具推断，不认证容器中存在显式末帧时长。段内缺PTS/非递增、末边界未知时保留开放结束，不用平均fps填补。VFR一张长持续帧不会增加重复记录次数。
 

@@ -106,7 +106,7 @@ full（默认通用阶段）/core/browser/gpu/native是执行阶段过滤；--mo
 | siti.hardware / siti | GPU真实计算与故障回退：实际设备必须是GPU；逐点独立判据及CPU对照通过；故障回退/恢复真实发生，CPU fallback不能满足GPU验收。 | 独立参考与真实OpenCL输出、设备和故障记录 |
 | repeat.admission / repeat | 重复帧输入准入：非法原生帧字节描述符在解码前拒绝，不用巨大媒体假装边界覆盖。 | 受控微型原件和未启动命令记录 |
 | repeat.samples / repeat | 原生样本比较：各布局、角落、padding、组件位深和差异整数依据独立标量判据；摘要碰撞不能替代直接相等。 | 自制原生字节和独立整数oracle |
-| repeat.measurement / repeat | 重复区间、时间、差异与预览：真实视频的重复/变化、VFR/缺失时刻、静止候选、格式中途变化、取消和只读预览均检查；保留原样本和PTS。用真实控制视频核对有效帧率，用锁定的 FFmpeg 官方 FATE 参考核对全片重复帧数和跨段段数。 | 已知逐帧配方、独立指纹/差异、实际FFmpeg证据 |
+| repeat.measurement / repeat | 重复区间、时间、差异与预览：真实视频的重复/变化、帧率时序和缺失时刻、静止候选、格式中途变化、取消和只读预览均检查。用真实控制视频核对有效帧率，用 FFmpeg FATE 参考核对全片重复帧数、跨段段数和 MOV 时序。 | 已知逐帧配方、独立指纹/差异、Apple 定帧率示例、实际 FFmpeg 证据 |
 | repeat.effective-frame-rate / repeat | 相邻精确与近似有效帧率、原始呈现时长、独立开关、报告往返、旧报告复算和结果区显示。 | ITU 示例、FFmpeg FATE、均差边界和真实浏览器 |
 | repeat.qualification / repeat | 原生指纹与上游资格：NIST摘要及FFmpeg FATE向量进入真实产品链；取消和错误不能变成complete。 | 锁定NIST、FATE及官方输入 |
 | quality.comparison / quality | 原生画质比较和时序准入：恒等/有损、位深/色度/色彩/时间序列、音视频偏移与取消；无法比较必须拒绝。 | 恒等解析值、独立FFmpeg日志和真实损坏 |
@@ -142,7 +142,7 @@ full（默认通用阶段）/core/browser/gpu/native是执行阶段过滤；--mo
 
 全片同指纹重复和非相邻复现由独立用例 `repeat.non-adjacent-sha256-recurrence` 验证。它逐行重放锁定提交的 FFmpeg 官方 `fate-filter-tpad-add` 用例及其参考输出，再将该输出无损封装后交给实际产品分析。独立解码的原生帧逐一与全部此前帧比较，核对上游重复位置、全片重复 3 帧、相邻重复 2 帧、复现 1 段及有效帧率。NIST 官方 SHA‑256 向量继续验证摘要算法。JSON 和浏览器验证两个计数的保存、缺失、零值及重新导出。上游参考输出在 Git 中保存来源、字节数及 SHA‑256 锁定信息，437 字节原文和可重建媒体使用忽略的缓存与测试工作目录。
 
-有效帧率改动可运行 `npm test -- --requirement repeat.effective-frame-rate --jobs 2`。四个用例覆盖已有的标准控制序列、报告兼容和浏览器显示。
+有效帧率与 CFR／VFR 标签的改动可运行 `npm test -- --requirement repeat.effective-frame-rate --jobs 2`。五个直接用例复用 ITU 示例、锁定的 FFmpeg FATE 输出、现有报告和浏览器样本。500 字节的内存帧验证相邻比较和阈值边界，内联 PTS 核对帧率时序和量化边界。浏览器在同一服务中实际运行两种单开组合，再用生成的报告核对导入、复算和布局。
 
 ## 每个文件的用途
 
@@ -564,6 +564,8 @@ full（默认通用阶段）/core/browser/gpu/native是执行阶段过滤；--mo
 正式素材包括媒体、数值答案、向量、源码和授权附件。来源和授权附件用于核对资格。旧的来源或授权存疑材料保留原位，正式入口按现行素材锁读取。参考生成只输出候选，审核其来源、独立性、逐项差异和用途后才可修改正式素材锁。
 
 按需生成输入由被选用例及其专用工具明确产生：普通多轨/质量对照来自encoded-controls或real-media；布局/传递/场景来自SI/TI输入工具；重复帧来自已知整数样本与静止/变化序列；画质/BD来自已知像素/独立编码对照；API/报告/UI从这些真实结果或明确标注的协议控制对象取得。每项生成原件的路径/字节摘要、实际命令及生产返回保留在对应用例的观察中，成功封存后不在测试源码目录遗留媒体。
+
+重复帧的时序用例在工作区生成一份 [FFmpeg FATE 的 2×2 MOV](https://github.com/FFmpeg/FFmpeg/blob/n8.1.3/tests/fate/mov.mak#L235-L238)，核对官方 MD5、逐帧 PTS 和 VFR 判定。量化边界和缺失证据用内联整数，生成媒体随测试沙箱回收。
 
 ## 独立拓展与维护清单
 

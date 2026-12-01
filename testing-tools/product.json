@@ -844,6 +844,7 @@
         "repeatSeconds",
         "repeatFreezeNoise",
         "measureOriginalFrameRate",
+        "classifyRepeatCadence",
         "measureEffectiveFrameRate",
         "measureApproximateEffectiveFrameRate",
         "repeatFrameFormat",
@@ -855,6 +856,8 @@
       ],
       "functions": [
         "measurePresentationRate",
+        "cadenceTurn",
+        "cadenceSlope",
         "validEffectiveFrameRate",
         "finish",
         "same"
@@ -3627,10 +3630,11 @@
       "id": "repeat.effective-frame-rate",
       "module": "repeat",
       "title": "有效帧率",
-      "criterion": "相邻精确与近似判重各自按原始呈现时长计算。验证原始 PTS、末帧时长、阈值边界、相邻帧比较、独立开关、报告复算与显示。",
+      "criterion": "相邻精确与近似判重各自按原始呈现时长计算。验证原始 PTS、末帧时长、阈值边界、相邻帧比较、独立开关、报告复算与显示，以及原视频帧间隔结论在量化和证据不足时的边界。",
       "oracle": "ITU 计数与呈现时长示例、锁定的 FFmpeg FATE 参考、FFmpeg freezedetect 均差公式与独立整数边界、真实浏览器和报告往返",
       "cases": [
         "repeat.original-pts-offset-and-vfr-holds-agree-with-separate-ffprobe-inte.b9ddd687",
+        "repeat.integer-rational-grid-missing-pts-one-frame-and-open-boundaries-ha.c5870d22",
         "repeat.non-adjacent-sha256-recurrence",
         "reports.legacy-0-4-and-draft-0-5-method-1-2-data-retain-their-original-evi.a7e520d9",
         "ui.one-native-16-bit-code-difference-is-nonzero-and-legacy-imports-re.ee2514a3"
@@ -3640,8 +3644,8 @@
       "id": "repeat.measurement",
       "module": "repeat",
       "title": "重复区间、时间、差异与预览",
-      "criterion": "真实视频的重复/变化、静止候选、格式中途变化、取消和只读预览均检查，保留原样本和 PTS。相邻精确与相邻近似有效帧率默认开启，可独立关闭。相邻近似沿用静止检测均差阈值 0.001。帧率与全片相同帧数等宽居中显示，非相邻同指纹复现段数和 PTS 证据可展开查看。",
-      "oracle": "锁定的 FFmpeg FATE 逐帧参考、独立原始样本比较、整数差异和时间证据",
+      "criterion": "真实视频的重复/变化、静止候选、格式中途变化、取消和只读预览均检查，保留原样本和 PTS。依全段原始 PTS 判定 CFR、与 CFR 相容、VFR 或无法判定，新分析与旧报告共用判据。相邻精确与相邻近似有效帧率默认开启，可独立关闭。相邻近似沿用静止检测均差阈值 0.001。帧率与全片相同帧数等宽居中显示，非相邻同指纹复现段数和 PTS 证据可展开查看。",
+      "oracle": "锁定的 FFmpeg FATE 逐帧和 MOV 时序参考、Apple QuickTime 等时长示例、独立原始样本比较与整数时间证据",
       "cases": [
         "repeat.changing-color-metadata-preserves-native-samples-freeze-history-an.f634935a",
         "repeat.real-midstream-dimensions-or-pixel-layout-changes-are-rejected-bef.561d9b01",

@@ -8,8 +8,9 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {FF,FP,run,probe} from '../../helpers/subject.mjs';
 import {analyzeRepeats,repeatPreview,verifyRepeatPadding} from '../../helpers/subject.mjs';
-import {repeatFrameFormat,repeatExactSummary,repeatTimeline,measureEffectiveFrameRate,measureApproximateEffectiveFrameRate,validateRepeatAnalysis} from '../../../public/repeat-model.js';
+import {repeatFrameFormat,repeatExactSummary,repeatTimeline,classifyRepeatCadence,measureEffectiveFrameRate,measureApproximateEffectiveFrameRate,validateRepeatAnalysis} from '../../../public/repeat-model.js';
 import {NativeSampleComparison} from '../../../repeat-samples.mjs';
+import {repeatRateCardsHTML} from '../../../public/repeat-view.js';
 import {oracleComponents,oracleDifference} from './tools/repeat-oracle.mjs';
 import {fixtures} from '../../helpers/fixtures.mjs';
 
@@ -141,6 +142,7 @@ test('[repeat-analysis] original PTS, offset and VFR holds agree with separate F
   const intervalCounts=new Map();for(let i=1;i<official.frames.length;i++){const d=String(BigInt(official.frames[i].pts)-BigInt(official.frames[i-1].pts));intervalCounts.set(d,(intervalCounts.get(d)??0)+1);}
   assert.deepEqual(r.timeline.intervals,[...intervalCounts].sort((a,b)=>Number(a[0])-Number(b[0])).map(([ticks,count])=>({ticks,count})));
   assert.ok(r.timeline.longestIntervals.length>0);assert.equal(r.timeline.longestIntervals[0].frame,2);assert.equal(r.timeline.longestIntervals[1].frame,5);
+  assert.match(repeatRateCardsHTML(r),/id="repeat-original-cadence"[^>]*>VFR</);
 
   // Two distinct source timestamps within one nominal output frame period.
   const closePts=path.join(dir,'close-pts.mkv');
@@ -174,11 +176,26 @@ test('[repeat-analysis] original PTS, offset and VFR holds agree with separate F
       assert.deepEqual(repeated,[2,4,6,8]);
     }
     assert.equal(control.effectiveFrameRate.fps,expected);
+    assert.match(repeatRateCardsHTML(control),/id="repeat-original-cadence"[^>]*>CFR</);
     assert.equal(control.nonAdjacentFingerprintRuns,0);
     assert.equal(control.duplicateFingerprintFrames,control.exact.duplicates);
     effectiveRateControls.push({fps,repetitions,expected,report:control});
   }
-  await writeFile(path.join(dir,'timestamps.json'),JSON.stringify({outcome:'passed',official,result:r,closePts:close,effectiveRateControls,commands:ctx.commands}));
+  // FFmpeg n8.1.3 tests/fate/mov.mak, fate-mov-vfr. The official MD5 is for the MOV bytes.
+  const mov=path.join(dir,'fate-mov-vfr.mov');
+  await run(FF,['-v','error','-y','-filter_complex','testsrc=size=2x2:duration=1,setpts=N*N:strip_fps=1',
+    '-c','rawvideo','-fflags','+bitexact','-f','mov',mov],ctx);
+  const bytes=await readFile(mov),md5=createHash('md5').update(bytes).digest('hex');
+  assert.equal(md5,'1558b4a9398d8635783c93f84eb5a60d');
+  const movResult=await analyzeRepeats(mov,(await probe(mov,ctx)).raw.streams[0],ctx);
+  assert.equal(movResult.status,'complete',movResult.reason);
+  assert.equal(classifyRepeatCadence(movResult.frames,movResult.timeline),'vfr');
+  const [n,d]=movResult.timeBase.split('/').map(BigInt);
+  const pts=movResult.frames.map(frame=>frame.pts);
+  // The FATE recipe starts from the 25 fps testsrc clock and sets each PTS to N*N.
+  for(const [i,ticks] of pts.entries())assert.equal(BigInt(ticks)*n*25n,BigInt(i)**2n*d);
+  const fateMov={bytes:bytes.length,sha256:digest(bytes),md5,pts,timeBase:movResult.timeBase};
+  await writeFile(path.join(dir,'timestamps.json'),JSON.stringify({outcome:'passed',official,result:r,closePts:close,effectiveRateControls,fateMov,commands:ctx.commands}));
 });
 
 test('[repeat-analysis] full-clip SHA-256 duplicates and recurrences agree with the locked FFmpeg FATE tpad reference',async()=>{
@@ -268,6 +285,26 @@ test('[repeat-analysis] integer rational grid, missing PTS, one frame and open b
   assert.deepEqual(repeatExactSummary([frame('0'),frame('1')]).runs[0],{startFrame:0,endFrame:1,frameCount:2,extraFrames:1,startPts:'0',endPts:null,endSource:'unknown'});
   assert.equal(repeatExactSummary([frame('0'),frame('1'),frame('8','b')]).runs[0].endPts,'8');
   assert.equal(repeatExactSummary([frame('0'),frame(null)]).runs[0].endPts,null);
+
+  for(const [pts,timeBase,expected,label] of [
+    // Apple QuickTime 30 fps example: a 600 Hz media timescale and a sample duration of 20 ticks.
+    [[0,20,40],'1/600','cfr','CFR'],
+    // Exact half-tick boundary with period 7.5 and origin 1.
+    [[1,8,16,24,31,38],'1/1000','cfr-compatible','与 CFR 相容'],
+    // The 42-tick interval requires period >= 41, while three 40-tick intervals need <= 40 + 1/3.
+    [[0,40,80,120,162,202,242],'1/1000','vfr','VFR'],
+    [[0,null,40],'1/600','undetermined','无法判定'],
+    [[0,20,20],'1/600','undetermined','无法判定'],
+    [[0,20,40],null,'undetermined','无法判定'],
+    [[0,20],'1/600','undetermined','无法判定']
+  ]){
+    const frames=pts.map(value=>frame(value===null?null:String(value)));
+    const timeline=repeatTimeline(frames,timeBase);
+    const html=repeatRateCardsHTML({frames,timeBase,timeline});
+    assert.equal(classifyRepeatCadence(frames,timeline),expected);
+    assert.match(html,new RegExp(`id="repeat-original-cadence"[^>]*>${label}<`));
+    if(expected==='cfr')assert.match(html,/<strong>无法计算<\/strong>/);
+  }
 
   const measure=(pts,duration,timeBase='1/25',duplicates=0)=>{
     const frames=pts.map(value=>({pts:value,duration}));

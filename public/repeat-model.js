@@ -48,6 +48,48 @@ export function measureOriginalFrameRate(frames,timeBase,timeline) {
   return measurePresentationRate(frames,timeBase,timeline,frames.length);
 }
 
+function cadenceTurn(a,b,c) {
+  return (b.index-a.index)*(c.pts-a.pts)-(b.pts-a.pts)*(c.index-a.index);
+}
+
+function cadenceSlope(hull,point,direction) {
+  let left=0,right=hull.length-1;
+  while(left<right){
+    const middle=(left+right)>>>1;
+    if(direction*cadenceTurn(hull[middle],hull[middle+1],point)>=0n) left=middle+1;
+    else right=middle;
+  }
+  const from=hull[left];
+  return {n:point.pts-from.pts,d:point.index-from.index};
+}
+
+export function classifyRepeatCadence(frames,timeline) {
+  if(timeline.status!=='complete'||frames.length<3)return 'undetermined';
+  if(timeline.intervals.length===1)return 'cfr';
+
+  // Eliminating the shared origin from the half-tick inequalities gives
+  // (pts[j]-pts[i]-1)/(j-i) <= period <= (pts[j]-pts[i]+1)/(j-i).
+  // The hulls find the tightest bounds at each frame without testing every pair.
+  const first={index:0n,pts:BigInt(frames[0].pts)};
+  const bounds=[
+    {hull:[first],direction:1n,slope:{n:0n,d:1n}},
+    {hull:[first],direction:-1n,slope:null}
+  ];
+  for(let i=1;i<frames.length;i++){
+    const point={index:BigInt(i),pts:BigInt(frames[i].pts)};
+    for(const bound of bounds){
+      const {hull,direction,slope}=bound;
+      const next=cadenceSlope(hull,{index:point.index,pts:point.pts-direction},direction);
+      if(!slope||direction*(next.n*slope.d-slope.n*next.d)>0n) bound.slope=next;
+      while(hull.length>=2&&direction*cadenceTurn(hull.at(-2),hull.at(-1),point)<=0n) hull.pop();
+      hull.push(point);
+    }
+    const [{slope:minimum},{slope:maximum}]=bounds;
+    if(minimum.n*maximum.d>maximum.n*minimum.d)return 'vfr';
+  }
+  return 'cfr-compatible';
+}
+
 // Inputs are the completed method-2 scan and its exact and timing summaries.
 export function measureEffectiveFrameRate(frames,timeBase,exact,timeline) {
   return {method:effectiveFrameRateMethod,...measurePresentationRate(frames,timeBase,timeline,exact.frames-exact.duplicates)};
