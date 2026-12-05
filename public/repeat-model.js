@@ -116,9 +116,12 @@ function validEffectiveFrameRate(value) {
 }
 export function repeatFrameFormat(name,width,height) {
   if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<1||height<1) return null;
+  // FFmpeg defines yuvj420p as the same layout with full-range interpretation.
+  // Resolve the layout only. The decoder name is retained for native I/O and evidence.
+  const layoutName=name==='yuvj420p'?'yuv420p':name;
   let depth=8,storage=1,alpha=false,shift=0,endian='le',planes=[],m;
   const plane=(w,h,components=1)=>({width:w,height:h,components});
-  if((m=/^(yuv|yuva)(420|422|444)p(?:(9|10|12|14|16)(le|be))?$/.exec(name??''))) {
+  if((m=/^(yuv|yuva)(420|422|444)p(?:(9|10|12|14|16)(le|be))?$/.exec(layoutName??''))) {
     depth=Number(m[3]??8); storage=depth>8?2:1; endian=m[4]??'le'; alpha=m[1]==='yuva';
     const [sx,sy]=m[2]==='420'?[2,2]:m[2]==='422'?[2,1]:[1,1];
     planes=[plane(width,height),plane(Math.ceil(width/sx),Math.ceil(height/sy)),plane(Math.ceil(width/sx),Math.ceil(height/sy))];

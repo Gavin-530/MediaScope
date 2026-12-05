@@ -11,6 +11,7 @@ import {analyzeRepeats,repeatPreview,verifyRepeatPadding} from '../../helpers/su
 import {repeatFrameFormat,repeatExactSummary,repeatTimeline,classifyRepeatCadence,measureEffectiveFrameRate,measureApproximateEffectiveFrameRate,validateRepeatAnalysis} from '../../../public/repeat-model.js';
 import {NativeSampleComparison} from '../../../repeat-samples.mjs';
 import {repeatRateCardsHTML} from '../../../public/repeat-view.js';
+import {makePortable,parsePortable} from '../../../public/portable.js';
 import {oracleComponents,oracleDifference} from './tools/repeat-oracle.mjs';
 import {fixtures} from '../../helpers/fixtures.mjs';
 
@@ -19,9 +20,12 @@ before(async()=>{await mkdir(root,{recursive:true});dir=await mkdtemp(path.join(
 const digest=b=>createHash('sha256').update(b).digest('hex');
 // This independent byte generator does not import the product's format descriptor.
 function fixture(format){
-  const width=257,height=257;let depth=8,word=1,endian='le',shift=0,counts,alpha=false;
+  const fullRange=format==='yuvj420p';
+  const [width,height]=fullRange?[36,34]:[257,257];let depth=8,word=1,endian='le',shift=0,counts,alpha=false;
   let m;
-  if((m=/^yuv(a)?(420|422|444)p(?:(9|10|12|14|16)(le|be))?$/.exec(format))){
+  if(fullRange){
+    const luma=width*height;counts=[luma,luma/4,luma/4];
+  }else if((m=/^yuv(a)?(420|422|444)p(?:(9|10|12|14|16)(le|be))?$/.exec(format))){
     depth=Number(m[3]??8);endian=m[4]??'le';alpha=!!m[1];
     const cw=m[2]==='444'?width:129,ch=m[2]==='420'?129:height;counts=[width*height,cw*ch,cw*ch];if(alpha)counts.push(width*height);
   }else if((m=/^gbr(a)?p(?:(9|10|12|14|16)(le|be))?$/.exec(format))){
@@ -43,10 +47,16 @@ function fixture(format){
   return {format,width,height,word,depth,counts,frames,expected:frames.map((b,i)=>i>0&&b.equals(frames[i-1]))};
 }
 async function media(c,name=c.format,extra=[]){
-  const raw=path.join(dir,name+'.raw'),file=path.join(dir,name+'.nut'),ctx={commands:[]};await writeFile(raw,Buffer.concat(c.frames));
-  await run(FF,['-v','error','-y','-noauto_conversion_filters','-f','rawvideo','-pixel_format',c.format,'-video_size',`${c.width}x${c.height}`,'-framerate','24','-i',raw,...extra,'-fps_mode','passthrough','-c:v','rawvideo','-threads:v','1',file],ctx);
-  const stream=(await probe(file,ctx)).raw.streams[0];assert.equal(stream.pix_fmt,c.format,'fixture must really decode in the requested format');
-  return {file,stream,ctx};
+  // Lossless HEVC preserves the sample values and carries the full-range flag.
+  const fullRange=c.format==='yuvj420p';
+  const raw=path.join(dir,name+'.raw'),file=path.join(dir,name+(fullRange?'.mp4':'.nut')),ctx={commands:[]};
+  const encoding=fullRange
+    ?['-c:v','libx265','-x265-params','lossless=1:pools=1:frame-threads=1:log-level=error','-pix_fmt','+yuvj420p','-color_range','pc','-video_track_timescale','24000']
+    :['-c:v','rawvideo','-threads:v','1'];
+  await writeFile(raw,Buffer.concat(c.frames));
+  await run(FF,['-v','error','-y','-noauto_conversion_filters','-f','rawvideo','-pixel_format',c.format,'-video_size',`${c.width}x${c.height}`,'-framerate','24','-i',raw,...extra,'-fps_mode','passthrough',...encoding,file],ctx);
+  const info=await probe(file,ctx),stream=info.raw.streams[0];assert.equal(stream.pix_fmt,c.format,'fixture must really decode in the requested format');
+  return {file,info,stream,ctx};
 }
 
 test('[repeat-analysis] changing color metadata preserves native samples, freeze history and preview frame numbering',{timeout:60000},async()=>{
@@ -108,15 +118,17 @@ test('[repeat-analysis] real midstream dimensions or pixel layout changes are re
 });
 
 test('[repeat-analysis] native integer layouts preserve every plane, alpha, edge and LSB against independent known bytes',async()=>{
-  const formats=['yuv420p','yuv422p','yuv444p','yuva420p','yuva422p','yuva444p','gray','rgb24','bgr24','rgba','bgra','argb','abgr','gbrp','gbrap','nv12','nv21'];
+  const formats=['yuv420p','yuvj420p','yuv422p','yuv444p','yuva420p','yuva422p','yuva444p','gray','rgb24','bgr24','rgba','bgra','argb','abgr','gbrp','gbrap','nv12','nv21'];
   for(const sampling of ['420','422','444'])for(const depth of [9,10,12,14,16])for(const endian of ['le','be'])formats.push(`yuv${sampling}p${depth}${endian}`);
   for(const sampling of ['420','422','444'])for(const depth of [9,10,16,...(sampling==='420'?[]:[12])])for(const endian of ['le','be'])formats.push(`yuva${sampling}p${depth}${endian}`);
   for(const depth of [9,10,12,14,16])for(const endian of ['le','be'])formats.push(`gbrp${depth}${endian}`,`gray${depth}${endian}`);
   for(const depth of [10,12,14,16])for(const endian of ['le','be'])formats.push(`gbrap${depth}${endian}`);
   const cases=[];
   for(const format of formats){
-    const c=fixture(format),{file,stream,ctx}=await media(c),result=await analyzeRepeats(file,stream,ctx);
+    const fullRange=format==='yuvj420p',c=fixture(format),{file,info,stream,ctx}=await media(c);
+    const result=await analyzeRepeats(file,stream,ctx,{freeze:fullRange,approximateFrameRate:fullRange});
     assert.equal(result.status,'complete');assert.equal(result.sampleFormat.bytes,c.frames[0].length);
+    assert.equal(result.sampleFormat.pixelFormat,format);
     assert.deepEqual(result.frames.map(f=>f.sha256),c.frames.map(digest));
     const oracle=oracleComponents(format,c.width,c.height);
     assert.equal(result.configurationVersion,2);
@@ -125,7 +137,32 @@ test('[repeat-analysis] native integer layouts preserve every plane, alpha, edge
     assert.deepEqual(result.frames.map((f,i)=>i>0&&f.sha256===result.frames[i-1].sha256),c.expected);
     assert.equal(result.exact.duplicates,c.frames.length/2);assert.equal(result.exact.comparisons,c.frames.length-1);
     assert.equal(result.exact.runs.length,c.frames.length/2);assert.ok(result.exact.runs.every(r=>r.extraFrames===1&&r.frameCount===2));
-    assert.equal(result.timeline.status,'complete');assert.equal(result.freeze.status,'not-requested');
+    assert.equal(result.timeline.status,'complete');assert.equal(result.freeze.status,fullRange?'unsupported':'not-requested');
+    if(fullRange){
+      assert.equal(stream.codec_name,'hevc');assert.equal(stream.color_range,'pc');
+      assert.equal(result.source.pixelFormat,format);
+      assert.ok(result.frames.every(frame=>frame.interpretation[0]==='pc'));
+      assert.equal(result.timeBase,'1/24000');
+      assert.deepEqual(result.frames.map(f=>[f.pts,f.duration]),c.frames.map((_,i)=>[String(i*1000),'1000']));
+      assert.equal(classifyRepeatCadence(result.frames,result.timeline),'cfr');
+      assert.equal(result.effectiveFrameRate.fps,12);
+      assert.equal(result.approximateEffectiveFrameRate.noise,0.001);
+      assert.equal(result.approximateEffectiveFrameRate.duplicateFrames,c.frames.length-1);
+      assert.equal(result.approximateEffectiveFrameRate.fps,24/c.frames.length);
+      const report={...info,createdAt:'2026-01-01T00:00:00Z',producer:{applicationVersion:'fixture'},type:'analyze',
+        stream:stream.index,analysisTargets:{frames:false,bitrate:false,complexity:false,repeat:true},repeatAnalysis:result};
+      const portable=makePortable({results:[{entryId:'full-range-control',report}],applicationVersion:'fixture'});
+      const restored=parsePortable(JSON.stringify(portable)).results[0].report;
+      assert.deepEqual(restored,report);
+      const wrongFormat=structuredClone(portable);
+      wrongFormat.results[0].report.repeatAnalysis.source.pixelFormat='yuv420p';
+      assert.throws(()=>parsePortable(JSON.stringify(wrongFormat)),/轨道\/格式/);
+      const hashes=c.frames.slice(1,3).map(digest);
+      const preview=await repeatPreview({file,signature:restored.repeatAnalysis.source.signature,
+        contentSha256:restored.repeatAnalysis.source.contentSha256,stream:stream.index,frame:2,hashes},ctx);
+      assert.deepEqual(preview.images.map(({frame,sha256})=>[frame,sha256]),[[1,hashes[0]],[2,hashes[1]]]);
+      assert.ok(preview.images.every(({image})=>image.startsWith('data:image/png;base64,iVBOR')));
+    }
     cases.push({format,expectedHashes:c.frames.map(digest),expectedMask:c.expected,result,commands:ctx.commands});
   }
   await writeFile(path.join(dir,'native-layouts.json'),JSON.stringify({outcome:'passed',cases}));

@@ -42,7 +42,7 @@ test('[repeat-analysis] cancellation during interval aggregation and final valid
 test('[repeat-analysis] complete runtime layout intersection matches native upstream or lossless equivalence and every enabled freeze layout',{timeout:180000},async t=>{
   const r=await auditRepeatLayouts(await directory(),{commands:[],signal:t.signal});
   assert.equal(r.outcome,'passed');
-  assert.deepEqual(r.summary,{layouts:103,pairsPerLayout:7,integerReferencePassed:103,nativeMetricsPassed:46,nativeUnsupported:57,losslessAdapterPassed:57,freezeNativeLayoutsPassed:51});
+  assert.deepEqual(r.summary,{layouts:104,pairsPerLayout:7,integerReferencePassed:104,nativeMetricsPassed:47,nativeUnsupported:57,losslessAdapterPassed:57,freezeNativeLayoutsPassed:51});
 });
 
 test('[repeat-analysis] every code value in every component round trips through equivalent layouts with exact integer difference relations',{timeout:180000},async()=>{
@@ -89,6 +89,6 @@ test('[repeat-analysis] every code value in every component round trips through 
     assert.deepEqual(reader.push(b),{equalPrevious:false,difference:expected});
     cases.push({format:name,targetFormat:targetName,side,scale,components,integers:expected,mappedIntegers:mappedExpected});
   }
-  assert.equal(cases.length,103);
+  assert.equal(cases.length,104);
   await writeFile(path.join(await directory(),'full-code-domain.json'),JSON.stringify({outcome:'passed',scope:'Every representable code in every component; exact mapping and integer metrics, not all pairs of arbitrary video frames',cases}));
 });

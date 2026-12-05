@@ -390,12 +390,12 @@ full（默认通用阶段）/core/browser/gpu/native是执行阶段过滤；--mo
 | [testing-tools/modules/repeat/repeat-qualification.test.mjs](<../testing-tools/modules/repeat/repeat-qualification.test.mjs>) | 正式行为测试 / repeat | 重复帧与时间诊断用例。 |
 | [testing-tools/modules/repeat/repeat-samples.test.mjs](<../testing-tools/modules/repeat/repeat-samples.test.mjs>) | 正式行为测试 / repeat | 重复帧与时间诊断用例。 |
 | [testing-tools/modules/repeat/repeat.test.mjs](<../testing-tools/modules/repeat/repeat.test.mjs>) | 正式行为测试 / repeat | 重复帧与时间诊断用例。 |
-| [testing-tools/modules/repeat/tools/repeat-layouts.mjs](<../testing-tools/modules/repeat/tools/repeat-layouts.mjs>) | 测试基础设施 | 独立列出 103 布局、分量标签和可逆布局构造 |
+| [testing-tools/modules/repeat/tools/repeat-layouts.mjs](<../testing-tools/modules/repeat/tools/repeat-layouts.mjs>) | 测试基础设施 | 独立列出 104 种格式、分量标签和可逆布局构造 |
 | [testing-tools/modules/repeat/tools/repeat-official.mjs](<../testing-tools/modules/repeat/tools/repeat-official.mjs>) | 测试基础设施 | 读取 NIST SHA256 向量及指定 FFmpeg FATE 预期，核对实际结果 |
 | [testing-tools/modules/repeat/tools/repeat-oracle.mjs](<../testing-tools/modules/repeat/tools/repeat-oracle.mjs>) | 测试基础设施 | 不导入产品算法的标量分量寻址、差异和边块参考 |
 | [testing-tools/modules/repeat/tools/repeat-report-fixture.mjs](<../testing-tools/modules/repeat/tools/repeat-report-fixture.mjs>) | 测试基础设施 | 明确为协议测试构造的已知字节报告，含占位工具身份；不能作为真实媒体测量 |
 | [testing-tools/modules/repeat/tools/repeat-tooling.mjs](<../testing-tools/modules/repeat/tools/repeat-tooling.mjs>) | 测试基础设施 | 定位实际工具并记录可执行文件摘要 |
-| [testing-tools/modules/repeat/tools/repeat-upstream.mjs](<../testing-tools/modules/repeat/tools/repeat-upstream.mjs>) | 测试基础设施 | 103 布局已知字节与 FFmpeg identity / 产品结果交叉核对 |
+| [testing-tools/modules/repeat/tools/repeat-upstream.mjs](<../testing-tools/modules/repeat/tools/repeat-upstream.mjs>) | 测试基础设施 | 104 种格式的已知字节与 FFmpeg identity、MSAD 及产品结果交叉核对 |
 | [testing-tools/modules/reports/portable-repeat.test.mjs](<../testing-tools/modules/reports/portable-repeat.test.mjs>) | 正式行为测试 / reports | 报告与文件协议用例。 |
 | [testing-tools/modules/reports/portable.test.mjs](<../testing-tools/modules/reports/portable.test.mjs>) | 正式行为测试 / reports | 报告与文件协议用例。 |
 | [testing-tools/modules/reports/report.test.mjs](<../testing-tools/modules/reports/report.test.mjs>) | 正式行为测试 / reports | 报告与文件协议用例。 |

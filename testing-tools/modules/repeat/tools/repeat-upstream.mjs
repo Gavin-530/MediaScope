@@ -15,7 +15,7 @@ export async function auditRepeatLayouts(work,ctx={commands:[]}){
   const names=repeatLayouts(),digest=b=>createHash('sha256').update(b).digest('hex');
   // set_meta accepts float and prints %f: half a decimal step + max half float32 ULP on [0,1].
   const tolerance=0.5e-6+2**-25+Number.EPSILON;
-  const result={startedAtUtc:new Date().toISOString(),scope:'Product qualification list of 103 layouts, not all FFmpeg media formats or every codec/container combination',cpuFlags:0,filterComplexThreads:1,metadataTolerance:tolerance,toleranceBasis:'0.5e-6 + 2^-25 + Number.EPSILON from upstream float argument and six printed fractional digits; exact integer answers require zero disagreement',source:[],tools:[],cases:[],outcome:'running'};
+  const result={startedAtUtc:new Date().toISOString(),scope:`Product qualification list of ${names.length} formats, not all FFmpeg media formats or every codec/container combination`,cpuFlags:0,filterComplexThreads:1,metadataTolerance:tolerance,toleranceBasis:'0.5e-6 + 2^-25 + Number.EPSILON from upstream float argument and six printed fractional digits; exact integer answers require zero disagreement',source:[],tools:[],cases:[],outcome:'running'};
   function fixture(name){
    const layout=oracleComponents(name,35,33),peak=2**layout.bits-1,a=Buffer.alloc(layout.bytes),c=Buffer.alloc(layout.bytes);
    for(const [i,component]of layout.components.entries())for(let y=0;y<component.height;y++)for(let x=0;x<component.width;x++){
@@ -46,8 +46,17 @@ export async function auditRepeatLayouts(work,ctx={commands:[]}){
   try{
    for(const name of ['repeat.mjs','repeat-samples.mjs','engine.mjs','public/repeat-model.js','public/repeat-difference.js','testing-tools/modules/repeat/tools/repeat-oracle.mjs','testing-tools/modules/repeat/tools/repeat-upstream.mjs']){const b=await fs.readFile(name);result.source.push({path:name,bytes:b.length,sha256:digest(b)});}
    for(const [name,file]of [['node',process.execPath],['ffmpeg',FF],['ffprobe',FP]])result.tools.push(await repeatTestToolIdentity(name,file));
-   const runtimePixelFormats=JSON.parse(await run(FP,['-v','error','-show_pixel_formats','-of','json'],ctx)).pixel_formats.map(p=>p.name);
-   const accepted=runtimePixelFormats.filter(p=>repeatFrameFormat(p,35,33));assert.deepEqual(accepted.toSorted(),names.toSorted());
+   const runtimePixelFormats=JSON.parse(await run(FP,['-v','error','-show_pixel_formats','-of','json'],ctx)).pixel_formats;
+   const formatFields=name=>{
+    const {name:reportedName,...fields}=runtimePixelFormats.find(format=>format.name===name)??{};
+    assert.equal(reportedName,name);
+    return fields;
+   };
+   const fullRangeFields=formatFields('yuvj420p');
+   assert.deepEqual(fullRangeFields,formatFields('yuv420p'));
+   result.fullRangeLayout={format:'yuvj420p',equivalentLayout:'yuv420p',ffprobeFields:fullRangeFields};
+   const accepted=runtimePixelFormats.map(p=>p.name).filter(p=>repeatFrameFormat(p,35,33));
+   assert.deepEqual(accepted.toSorted(),names.toSorted());
    result.runtimeScope={runtimeAccepted:accepted.length,audited:names.length,acceptedNotAudited:[],auditedNotListedByRuntime:[]};
    for(const [index,name]of names.entries()){
     const {layout,frames}=fixture(name),observed=replay(name,frames),answers=frames.slice(1).map((b,i)=>oracleDifference(frames[i],b,layout));

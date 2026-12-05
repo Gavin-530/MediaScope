@@ -11,21 +11,13 @@ import {repeatFrameFormat,repeatExactSummary,repeatConstantSegments,validateRepe
 import {differenceConfiguration,SOURCE_CLASSIFICATION} from '../../../public/repeat-difference.js';
 import {analyzeRepeats,repeatContentSha256,repeatPreview} from '../../helpers/subject.mjs';
 import {oracleComponents,oracleDifference,writeOracleValue} from './tools/repeat-oracle.mjs';
+import {repeatLayouts} from './tools/repeat-layouts.mjs';
 import {FF,probe,run} from '../../helpers/subject.mjs';
 let dir;before(async()=>{await mkdir(workRoot,{recursive:true});dir=await mkdtemp(workPath('repeat-analysis-'));});
 const hash=b=>createHash('sha256').update(b).digest('hex');
-function formats(){
-  const values=['gray','rgb24','bgr24','rgba','bgra','argb','abgr','gbrp','gbrap','nv12','nv21'];
-  for(const group of ['yuv420p','yuv422p','yuv444p','yuva420p','yuva422p','yuva444p'])values.push(group);
-  for(const depth of [9,10,12,14,16])for(const endian of ['le','be'])for(const group of ['yuv420p','yuv422p','yuv444p','gray','gbrp'])values.push(group+depth+endian);
-  for(const sampling of ['420','422','444'])for(const depth of [9,10,16,...(sampling==='420'?[]:[12])])for(const endian of ['le','be'])values.push(`yuva${sampling}p${depth}${endian}`);
-  for(const depth of [10,12,14,16])for(const endian of ['le','be'])values.push(`gbrap${depth}${endian}`);
-  for(const depth of [10,12,16])for(const endian of ['le','be'])values.push(`p0${depth}${endian}`);
-  return values;
-}
-test('[repeat-analysis] direct samples and component block integers match independent oracle for 103 layouts and all corners',async()=>{
+test('[repeat-analysis] direct samples and component block integers match independent oracle for every qualified format and all corners',async()=>{
   const cases=[];
-  for(const name of formats()){
+  for(const name of repeatLayouts()){
     const layout=oracleComponents(name,35,33),format=repeatFrameFormat(name,35,33),a=Buffer.alloc(layout.bytes),peak=2**layout.bits-1;
     assert.equal(format.bytes,layout.bytes);
     for(const c of layout.components)for(const row of c.addresses)for(const p of row)writeOracleValue(a,p,Math.floor(peak/2),layout);
@@ -43,7 +35,7 @@ test('[repeat-analysis] direct samples and component block integers match indepe
     assert.deepEqual(nativeDifference(a,a,format),oracleDifference(a,a,layout),name+' all-zero component evidence');
     cases.push({format:name,configuration:differenceConfiguration(format),pairs:actual});
   }
-  assert.equal(cases.length,103);
+  assert.equal(cases.length,104);
   await writeFile(path.join(dir,'direct-samples.json'),JSON.stringify({outcome:'passed',oracle:'independent scalar component addresses and complete tile enumeration',cases}));
 });
 
